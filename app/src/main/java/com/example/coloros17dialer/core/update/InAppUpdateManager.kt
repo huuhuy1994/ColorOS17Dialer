@@ -14,8 +14,8 @@ import java.util.concurrent.Executors
 object InAppUpdateManager {
 
     const val DEFAULT_REPO = "Huuhuy1994/ColorOS17Dialer"
-    private val executor = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val executor by lazy { Executors.newSingleThreadExecutor() }
+private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     data class ReleaseInfo(
         val tagName: String,
