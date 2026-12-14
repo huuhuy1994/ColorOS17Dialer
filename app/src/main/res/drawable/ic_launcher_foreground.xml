@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer Cobalt Luminous Glass Shield -->
+    <path
+        android:pathData="M54,24 L76,33.5 V52.5 C76,67.5 66.5,80.2 54,84.5 C41.5,80.2 32,67.5 32,52.5 V33.5 Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#99BAE6FD">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="34"
+                android:startY="24"
+                android:endX="74"
+                android:endY="84"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#E638BDF8" />
+                <item android:offset="0.55" android:color="#D92563EB" />
+                <item android:offset="1.0" android:color="#CC1D4ED8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner Frosted Shield Bevel -->
+    <path
+        android:pathData="M54,28.5 L71.5,36.2 V52.2 C71.5,64.8 63.8,75.4 54,79.2 C44.2,75.4 36.5,64.8 36.5,52.2 V36.2 Z"
+        android:strokeWidth="0.9"
+        android:strokeColor="#55FFFFFF"
+        android:fillColor="#1AFFFFFF" />
+
+    <!-- Soft Shadow under 3D Handset -->
+    <path
+        android:pathData="M44.2,43.8 C43.2,44.8 42.8,46.4 43.3,47.8 C45.8,54.8 51.4,60.4 58.4,62.9 C59.8,63.4 61.4,63.0 62.4,62.0 L65.4,59.0 C66.2,58.2 66.2,56.9 65.3,56.2 L60.8,52.7 C60.0,52.1 58.9,52.2 58.2,52.9 L56.4,54.7 C53.4,53.1 51.1,50.8 49.5,47.8 L51.3,46.0 C52.0,45.3 52.1,44.2 51.5,43.4 L48.0,38.9 C47.3,38.0 46.0,38.0 45.2,38.8 Z"
+        android:fillColor="#45091224" />
+
+    <!-- 3D Frosted Silver-White Telephone Handset -->
+    <path
+        android:pathData="M43.5,42.5 C42.5,43.5 42.1,45.1 42.6,46.5 C45.1,53.5 50.7,59.1 57.7,61.6 C59.1,62.1 60.7,61.7 61.7,60.7 L64.7,57.7 C65.5,56.9 65.5,55.6 64.6,54.9 L60.1,51.4 C59.3,50.8 58.2,50.9 57.5,51.6 L55.7,53.4 C52.7,51.8 50.4,49.5 48.8,46.5 L50.6,44.7 C51.3,44.0 51.4,42.9 50.8,42.1 L47.3,37.6 C46.6,36.7 45.3,36.7 44.5,37.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="42"
+                android:startY="37"
+                android:endX="65"
+                android:endY="62"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFFFFF" />
+                <item android:offset="0.65" android:color="#F1F5F9" />
+                <item android:offset="1.0" android:color="#CBD5E1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

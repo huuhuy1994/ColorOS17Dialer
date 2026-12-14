@@ -1,0 +1,124 @@
+package com.example.coloros17dialer.core.update
+
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.FileProvider
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+object InAppUpdateManager {
+
+    const val DEFAULT_REPO = "Huuhuy1994/ColorOS17Dialer"
+    private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    data class ReleaseInfo(
+        val tagName: String,
+        val versionCode: Int,
+        val apkDownloadUrl: String,
+        val releaseNotes: String
+    )
+
+    fun parseVersionCodeFromTag(tag: String): Int {
+        val clean = tag.trim().removePrefix("v").removePrefix("V")
+        val parts = clean.split(".")
+        val major = parts.getOrNull(0)?.filter { it.isDigit() }?.toIntOrNull() ?: 1
+        val minor = parts.getOrNull(1)?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+        val patch = parts.getOrNull(2)?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+        return major * 10000 + minor * 100 + patch
+    }
+
+    fun checkLatestRelease(
+        repo: String = DEFAULT_REPO,
+        onResult: (Result<ReleaseInfo>) -> Unit
+    ) {
+        executor.execute {
+            try {
+                val url = URL("https://api.github.com/repos/$repo/releases/latest")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    mainHandler.post { onResult(Result.failure(IllegalStateException("HTTP $code"))) }
+                    return@execute
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(body)
+                val tag = json.optString("tag_name", "v1.0.0")
+                val notes = json.optString("body", "")
+                val assets = json.optJSONArray("assets")
+                var apkUrl = ""
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val a = assets.getJSONObject(i)
+                        val name = a.optString("name", "")
+                        if (name.endsWith("-signed.apk") || name.endsWith(".apk")) {
+                            apkUrl = a.optString("browser_download_url", "")
+                            if (name.endsWith("-signed.apk")) break
+                        }
+                    }
+                }
+                val info = ReleaseInfo(
+                    tagName = tag,
+                    versionCode = parseVersionCodeFromTag(tag),
+                    apkDownloadUrl = apkUrl,
+                    releaseNotes = notes
+                )
+                mainHandler.post { onResult(Result.success(info)) }
+            } catch (t: Throwable) {
+                mainHandler.post { onResult(Result.failure(t)) }
+            }
+        }
+    }
+
+    fun downloadAndPromptInstall(
+        context: Context,
+        apkUrl: String,
+        onDone: (Boolean, String) -> Unit
+    ) {
+        if (apkUrl.isBlank()) {
+            onDone(false, "Chưa có tệp APK trong bản phát hành này.")
+            return
+        }
+        executor.execute {
+            try {
+                val outFile = File(context.cacheDir, "coloros17_dialer_update.apk")
+                if (outFile.exists()) outFile.delete()
+                val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                }
+                conn.inputStream.use { input ->
+                    outFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    outFile
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                mainHandler.post {
+                    context.startActivity(installIntent)
+                    onDone(true, "Đang mở trình cài đặt cập nhật đè...")
+                }
+            } catch (t: Throwable) {
+                mainHandler.post {
+                    onDone(false, "Lỗi tải cập nhật: ${t.message}")
+                }
+            }
+        }
+    }
+}

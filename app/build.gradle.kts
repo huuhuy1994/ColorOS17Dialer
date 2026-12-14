@@ -1,0 +1,69 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+val ciBuildNumber = (project.findProperty("ciBuildNumber") as? String)?.toIntOrNull() ?: 0
+val permanentKeystoreFile = file("coloros17-dialer-signing.jks")
+
+android {
+    namespace = "com.example.coloros17dialer"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.example.coloros17dialer"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 10000 + ciBuildNumber
+        versionName = if (ciBuildNumber > 0) "1.0.$ciBuildNumber" else "1.0.0"
+        vectorDrawables.useSupportLibrary = true
+    }
+
+    signingConfigs {
+        create("permanent") {
+            storeFile = permanentKeystoreFile
+            storePassword = "coloros17update"
+            keyAlias = "coloros17key"
+            keyPassword = "coloros17update"
+        }
+    }
+
+    buildTypes {
+        debug {
+            isMinifyEnabled = false
+            if (permanentKeystoreFile.exists()) {
+                signingConfig = signingConfigs.getByName("permanent")
+            }
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            if (!project.hasProperty("android.injected.signing.store.file") && permanentKeystoreFile.exists()) {
+                signingConfig = signingConfigs.getByName("permanent")
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = false
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    testImplementation("junit:junit:4.13.2")
+}
