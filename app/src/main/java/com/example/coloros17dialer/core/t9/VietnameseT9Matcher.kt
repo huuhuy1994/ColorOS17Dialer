@@ -8,7 +8,7 @@ import java.text.Normalizer
  */
 object VietnameseT9Matcher {
 
-    private val diacriticRegex = Regex("\p{InCombiningDiacriticalMarks}+")
+    private val diacriticRegex = Regex("""\p{InCombiningDiacriticalMarks}+""")
 
     fun stripVietnameseAccents(input: String): String {
         val replaced = input
