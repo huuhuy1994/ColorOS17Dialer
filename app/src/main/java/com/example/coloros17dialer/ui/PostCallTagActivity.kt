@@ -84,7 +84,7 @@ class PostCallTagActivity : AppCompatActivity() {
                     autoCloseHandler.removeCallbacksAndMessages(null)
                     val cleanTag = label.substringAfter(" ")
                     prefs.saveUserTag(norm, cleanTag, level)
-                    Toast.makeText(this@PostCallTagActivity, "Đã gắn nhãn "$cleanTag" cho $display", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@PostCallTagActivity, "Đã gắn nhãn '$cleanTag' cho $display", Toast.LENGTH_SHORT).show()
                     finish()
                 }
             }
