@@ -187,6 +187,10 @@ class DialerPrefs(context: Context) {
         get() = prefs.getInt("glass_opacity_pct", 74).coerceIn(20, 95)
         set(v) = prefs.edit().putInt("glass_opacity_pct", v.coerceIn(20, 95)).apply()
 
+    var appIconStyleId: String
+        get() = prefs.getString("app_icon_style_id", "slate") ?: "slate"
+        set(v) = prefs.edit().putString("app_icon_style_id", v).apply()
+
     var glassBlurRadius: Int
         get() = prefs.getInt("glass_blur_radius", 42).coerceIn(0, 80)
         set(v) = prefs.edit().putInt("glass_blur_radius", v.coerceIn(0, 80)).apply()

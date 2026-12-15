@@ -54,6 +54,8 @@ import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
 import com.example.coloros17dialer.core.update.InAppUpdateManager
+import com.example.coloros17dialer.core.util.AppIconManager
+import com.example.coloros17dialer.core.util.AppIconStyle
 import com.example.coloros17dialer.core.util.ZaloLauncher
 import com.example.coloros17dialer.ui.adapter.CallLogAdapter
 import com.example.coloros17dialer.ui.adapter.ContactsAdapter
@@ -1878,7 +1880,7 @@ class MainDialerActivity : AppCompatActivity() {
         col.addView(buildAccordionCard(
             key = "glass_studio",
             iconRes = R.drawable.ic_sliders,
-            title = "Sao lưu & Khôi phục · Giao diện Kính",
+            title = "Biểu tượng App · Giao diện & Sao lưu",
             badgeText = prefs.glassThemeMode.label,
             badgeColor = palette.accentEmerald
         ) { content ->
@@ -2097,6 +2099,85 @@ class MainDialerActivity : AppCompatActivity() {
             setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
         }
 
+        // 3-Option Visual Launcher Icon Picker (Mẫu 1 Emerald · Mẫu 2 Slate Glass · Mẫu 3 Crystal)
+        card.addView(TextView(this).apply {
+            text = "Biểu tượng ứng dụng ngoài Màn hình chính"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+            setPadding(0, 0, 0, dp(8f))
+        })
+
+        val activeIconStyle = AppIconStyle.fromId(prefs.appIconStyleId)
+        val iconRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14f) }
+        }
+        val iconTiles = mutableListOf<LinearLayout>()
+        AppIconStyle.entries.forEachIndexed { idx, style ->
+            val selected = style == activeIconStyle
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(6f), dp(10f), dp(6f), dp(8f))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < 2) marginEnd = dp(8f)
+                }
+                background = UnifiedGlassTokens.glassCard(
+                    palette, d, radiusDp = 16f,
+                    tintColor = if (selected) palette.accentEmerald else null,
+                    tintStrength = 0.28f
+                )
+                setOnClickListener {
+                    triggerHaptic()
+                    if (prefs.appIconStyleId != style.id) {
+                        prefs.appIconStyleId = style.id
+                        val ok = AppIconManager.applyIconStyle(this@MainDialerActivity, style)
+                        iconTiles.forEachIndexed { tIdx, tView ->
+                            val isSel = AppIconStyle.entries[tIdx] == style
+                            tView.background = UnifiedGlassTokens.glassCard(
+                                palette, d, radiusDp = 16f,
+                                tintColor = if (isSel) palette.accentEmerald else null,
+                                tintStrength = 0.28f
+                            )
+                        }
+                        Toast.makeText(
+                            this@MainDialerActivity,
+                            if (ok) "Đã đổi biểu tượng sang ${style.title} (Màn hình chính sẽ tự cập nhật sau vài giây)"
+                            else "Không thể đổi biểu tượng trên launcher này.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+            UnifiedGlassTokens.attachSpringPress(tile)
+            tile.addView(ImageView(this).apply {
+                setImageResource(style.previewDrawableRes)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(54f), dp(54f))
+            })
+            tile.addView(TextView(this).apply {
+                text = style.title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(palette.textPrimary)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(6f), 0, 0)
+            })
+            tile.addView(TextView(this).apply {
+                text = style.subtitle
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                setTextColor(palette.textSecondary)
+                gravity = Gravity.CENTER
+            })
+            iconTiles.add(tile)
+            iconRow.addView(tile)
+        }
+        card.addView(iconRow)
+
         val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -2214,7 +2295,7 @@ class MainDialerActivity : AppCompatActivity() {
         card.addView(backupRow)
 
         val tvUpdate = TextView(this).apply {
-            text = "Kiểm tra cập nhật APK (v3.0)"
+            text = "Kiểm tra cập nhật APK (v3.0.1)"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.accentEmerald)
@@ -2251,7 +2332,7 @@ class MainDialerActivity : AppCompatActivity() {
                             tvUpdate.text = "Đang dùng bản mới nhất (${rel.tagName})"
                         }
                     }.onFailure {
-                        tvUpdate.text = "Kiểm tra cập nhật APK (v3.0)"
+                        tvUpdate.text = "Kiểm tra cập nhật APK (v3.0.1)"
                         Toast.makeText(this@MainDialerActivity, "Chưa có bản Release mới trên GitHub.", Toast.LENGTH_SHORT).show()
                     }
                 }
