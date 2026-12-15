@@ -1,13 +1,21 @@
 package com.example.coloros17dialer
 
+import com.example.coloros17dialer.core.data.CallLogGrouper
+import com.example.coloros17dialer.core.model.CallerAssessment
 import com.example.coloros17dialer.core.model.CallerTrustLevel
+import com.example.coloros17dialer.core.model.RecentCallItem
 import com.example.coloros17dialer.core.model.ShieldProfile
+import com.example.coloros17dialer.core.spam.CommunitySpamDbManager
+import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier.ConfigSnapshot
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
 import com.example.coloros17dialer.core.update.InAppUpdateManager
+import com.example.coloros17dialer.core.util.ZaloLauncher
+import com.example.coloros17dialer.core.voice.CallerVoiceAnnouncer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,22 +34,18 @@ class ColorOS17DialerCoreTest {
     fun detectsSpamVerifiedLogisticsAndInternationalScams() {
         val cfg = ConfigSnapshot()
 
-        // Verified Shipper
         val ghn = VietnamesePhoneClassifier.classify("1900636677", cfg)
         assertEquals(CallerTrustLevel.VERIFIED_UTILITY, ghn.trustLevel)
         assertFalse(ghn.shouldDisallow)
 
-        // Custom Blocked Wildcard Prefix
         val blockedAuto = VietnamesePhoneClassifier.classify("02488891024", cfg)
         assertEquals(CallerTrustLevel.SCAM_BLOCKED, blockedAuto.trustLevel)
         assertTrue(blockedAuto.shouldDisallow)
 
-        // International Wangiri Scam Prefix
         val wangiri = VietnamesePhoneClassifier.classify("+22499812345", cfg)
         assertEquals(CallerTrustLevel.SCAM_BLOCKED, wangiri.trustLevel)
         assertTrue(wangiri.shouldDisallow)
 
-        // Focus/Night Profile with Emergency 2nd Call Bypass
         val focusCfg = cfg.copy(profile = ShieldProfile.FOCUS_NIGHT, isEmergencyRepeatCall = false)
         assertTrue(VietnamesePhoneClassifier.classify("0912345678", focusCfg).shouldDisallow)
 
@@ -52,14 +56,131 @@ class ColorOS17DialerCoreTest {
     @Test
     fun matchesVietnameseT9AccentedAndUnaccentedNames() {
         val t9 = VietnameseT9Matcher.nameToT9Digits("Nguyễn Văn An")
-        assertTrue(VietnameseT9Matcher.matches("26", "0987654321", t9)) // AN = 26
-        assertTrue(VietnameseT9Matcher.matches("648936", "0987654321", t9)) // NGUYEN = 648936
+        assertTrue(VietnameseT9Matcher.matches("26", "0987654321", t9))
+        assertTrue(VietnameseT9Matcher.matches("648936", "0987654321", t9))
         assertTrue(VietnameseT9Matcher.matches("0987", "0987654321", t9))
     }
 
     @Test
     fun updaterParsesVersionTagsProperly() {
         assertEquals(10000, InAppUpdateManager.parseVersionCodeFromTag("v1.0.0"))
-        assertEquals(10205, InAppUpdateManager.parseVersionCodeFromTag("v1.2.5"))
+        assertEquals(20305, InAppUpdateManager.parseVersionCodeFromTag("v2.3.5"))
+    }
+
+    @Test
+    fun groupsConsecutiveCallsWithoutMergingNonAdjacentOnes() {
+        fun mkCall(id: Long, num: String): RecentCallItem {
+            val assess = CallerAssessment(num, num, CallerTrustLevel.CONTACT, "Vợ", "", "Viettel", false, false)
+            return RecentCallItem(id, num, "Vợ", 1, id * 1000L, 12L, "SIM 1", assess)
+        }
+        val list = listOf(
+            mkCall(1, "0969167198"),
+            mkCall(2, "0969167198"),
+            mkCall(3, "0969167198"),
+            mkCall(4, "0987654321"),
+            mkCall(5, "0969167198")
+        )
+        val grouped = CallLogGrouper.groupConsecutive(list, enabled = true)
+        assertEquals(3, grouped.size)
+        assertEquals(3, grouped[0].count)
+        assertEquals(1, grouped[1].count)
+        assertEquals(1, grouped[2].count)
+
+        val ungrouped = CallLogGrouper.groupConsecutive(list, enabled = false)
+        assertEquals(5, ungrouped.size)
+    }
+
+    @Test
+    fun evaluatesScheduledShieldOvernightAndNoonRest() {
+        val cfg = ShieldScheduleEvaluator.ScheduleConfig(
+            enabled = true,
+            nightStartHour = 22,
+            nightStartMinute = 0,
+            nightEndHour = 7,
+            nightEndMinute = 0,
+            noonRestEnabled = true
+        )
+        assertEquals(ShieldProfile.FOCUS_NIGHT, ShieldScheduleEvaluator.resolveEffectiveProfile(ShieldProfile.STANDARD, cfg, 23, 15))
+        assertEquals(ShieldProfile.FOCUS_NIGHT, ShieldScheduleEvaluator.resolveEffectiveProfile(ShieldProfile.STANDARD, cfg, 6, 30))
+        assertEquals(ShieldProfile.FOCUS_NIGHT, ShieldScheduleEvaluator.resolveEffectiveProfile(ShieldProfile.STANDARD, cfg, 12, 45))
+        assertEquals(ShieldProfile.STANDARD, ShieldScheduleEvaluator.resolveEffectiveProfile(ShieldProfile.STANDARD, cfg, 10, 0))
+        assertEquals(ShieldProfile.STANDARD, ShieldScheduleEvaluator.resolveEffectiveProfile(ShieldProfile.STANDARD, cfg, 15, 0))
+        assertEquals(ShieldProfile.STRICT_BLOCK, ShieldScheduleEvaluator.resolveEffectiveProfile(ShieldProfile.STRICT_BLOCK, cfg, 10, 0))
+    }
+
+    @Test
+    fun buildsValidZaloUrlAndVietnameseVoiceAnnouncements() {
+        assertEquals("https://zalo.me/0987654321", ZaloLauncher.buildZaloUrl("+84 987 654 321"))
+        assertNull(ZaloLauncher.buildZaloUrl("900"))
+
+        val contactAssess = CallerAssessment("0969167198", "0969 167 198", CallerTrustLevel.CONTACT, "Vợ", "", "Viettel", false, false)
+        assertEquals("Vợ đang gọi đến", CallerVoiceAnnouncer.buildAnnouncementText(contactAssess))
+
+        val spamAssess = CallerAssessment("02873001234", "028 7300 1234", CallerTrustLevel.SUSPICIOUS_ANNOY, "Telesales", "", "TP.HCM", false, false)
+        assertTrue(CallerVoiceAnnouncer.buildAnnouncementText(spamAssess).contains("nghi ngờ làm phiền"))
+    }
+
+    @Test
+    fun expandedVietnamShippersBanksAndWhitelistBeatGenericPrefixes() {
+        val cfg = ConfigSnapshot()
+        // Exact Grab support number starts with 028710 (a telesales prefix) -> MUST be VERIFIED_UTILITY!
+        val grab = VietnamesePhoneClassifier.classify("02871087108", cfg)
+        assertEquals(CallerTrustLevel.VERIFIED_UTILITY, grab.trustLevel)
+        assertFalse(grab.shouldDisallow)
+
+        // Expanded Vietnamese utilities
+        assertEquals(CallerTrustLevel.VERIFIED_UTILITY, VietnamesePhoneClassifier.classify("1900886877", cfg).trustLevel) // Ninja Van
+        assertEquals(CallerTrustLevel.VERIFIED_UTILITY, VietnamesePhoneClassifier.classify("1900545441", cfg).trustLevel) // MoMo
+        assertEquals(CallerTrustLevel.VERIFIED_UTILITY, VietnamesePhoneClassifier.classify("19001288", cfg).trustLevel)   // EVN Ha Noi
+
+        // Generic 028710 telesales number (not Grab) -> SUSPICIOUS_ANNOY
+        val telesales = VietnamesePhoneClassifier.classify("02871099999", cfg)
+        assertEquals(CallerTrustLevel.SUSPICIOUS_ANNOY, telesales.trustLevel)
+    }
+
+    @Test
+    fun communityJsonDbParsesAndClassifiesHardBlockAndVerifiedEntries() {
+        val sampleJson = """
+            {
+              "version": "2026.12.15",
+              "updated_at": "2026-12-15",
+              "verified_utilities": [
+                {"prefix": "02439991111", "label": "Bệnh viện Bạch Mai · Đặt lịch"}
+              ],
+              "spam_prefixes": [
+                {"prefix": "028668", "label": "Chứng khoán quốc tế", "severity": "block"}
+              ],
+              "spam_numbers": [
+                {"number": "+84 911 222 333", "label": "Giả danh công an · Lừa đảo", "severity": "block", "reports": 512}
+              ]
+            }
+        """.trimIndent()
+
+        val db = CommunitySpamDbManager.parseDatabaseJson(sampleJson)
+        assertEquals("2026.12.15", db.version)
+        assertEquals(1, db.verifiedUtilities.size)
+        assertEquals(2, db.totalSpamRules)
+
+        val cfg = ConfigSnapshot(communityDb = db)
+        val scam = VietnamesePhoneClassifier.classify("0911222333", cfg)
+        assertEquals(CallerTrustLevel.SCAM_BLOCKED, scam.trustLevel)
+        assertTrue(scam.shouldDisallow)
+        assertEquals(512, scam.reportCount)
+
+        val pfxSpam = VietnamesePhoneClassifier.classify("02866812345", cfg)
+        assertEquals(CallerTrustLevel.SCAM_BLOCKED, pfxSpam.trustLevel)
+        assertTrue(pfxSpam.shouldDisallow)
+
+        val verified = VietnamesePhoneClassifier.classify("02439991111", cfg)
+        assertEquals(CallerTrustLevel.VERIFIED_UTILITY, verified.trustLevel)
+        assertFalse(verified.shouldDisallow)
+    }
+
+    @Test
+    fun systemSyncedBlockedNumberBlocksEvenWhenNotInCustomPrefixes() {
+        val cfg = ConfigSnapshot(blockedNumbers = setOf("0909123456"))
+        val res = VietnamesePhoneClassifier.classify("+84 909 123 456", cfg)
+        assertEquals(CallerTrustLevel.SCAM_BLOCKED, res.trustLevel)
+        assertTrue(res.shouldDisallow)
     }
 }

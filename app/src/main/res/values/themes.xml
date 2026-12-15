@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.ColorOS17Dialer" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:windowBackground">#131A26</item>
+        <item name="android:windowBackground">#0F1520</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
@@ -12,6 +12,6 @@
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.45</item>
+        <item name="android:backgroundDimAmount">0.55</item>
     </style>
 </resources>

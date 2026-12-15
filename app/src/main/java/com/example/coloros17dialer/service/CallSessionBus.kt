@@ -5,9 +5,9 @@ import android.media.AudioManager
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallAudioState
-import android.telecom.InCallService
 import android.telecom.VideoProfile
 import com.example.coloros17dialer.core.model.CallerAssessment
+import com.example.coloros17dialer.core.voice.CallerVoiceAnnouncer
 import java.util.concurrent.CopyOnWriteArrayList
 
 object CallSessionBus {
@@ -17,10 +17,11 @@ object CallSessionBus {
         fun onCallEnded(rawNumber: String, durationMs: Long, wasIncoming: Boolean)
     }
 
-    var inCallService: InCallService? = null
+    var inCallService: LiquidInCallService? = null
     var activeCall: Call? = null
     var lastScreenedAssessment: CallerAssessment? = null
     var callConnectedAtMs: Long = 0L
+    var isInCallUiVisible: Boolean = false
 
     private val listeners = CopyOnWriteArrayList<Listener>()
 
@@ -40,12 +41,23 @@ object CallSessionBus {
         for (l in listeners) l.onCallEnded(rawNumber, durationMs, wasIncoming)
     }
 
+    fun showFloatingCapsule(displayName: String) {
+        inCallService?.showFloatingCapsule(displayName)
+    }
+
+    fun hideFloatingCapsule() {
+        inCallService?.hideFloatingCapsule()
+    }
+
     fun answerCall() {
+        CallerVoiceAnnouncer.stop()
         activeCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
     }
 
     fun declineOrDisconnect() {
+        CallerVoiceAnnouncer.stop()
         val c = activeCall ?: return
+        @Suppress("DEPRECATION")
         val state = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) c.details.state else c.state
         if (state == Call.STATE_RINGING) {
             c.reject(false, null)
@@ -62,6 +74,7 @@ object CallSessionBus {
 
     fun setSpeakerphone(context: Context, enabled: Boolean) {
         val route = if (enabled) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_WIRED_OR_EARPIECE
+        @Suppress("DEPRECATION")
         inCallService?.setAudioRoute(route)
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         @Suppress("DEPRECATION")

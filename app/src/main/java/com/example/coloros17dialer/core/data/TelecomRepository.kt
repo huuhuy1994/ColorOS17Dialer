@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.CallLog
 import android.provider.ContactsContract
@@ -16,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.example.coloros17dialer.core.model.CallerAssessment
 import com.example.coloros17dialer.core.model.ContactItem
 import com.example.coloros17dialer.core.model.RecentCallItem
+import com.example.coloros17dialer.core.spam.CommunitySpamDbManager
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
@@ -146,7 +146,7 @@ class TelecomRepository(private val context: Context) {
         val userTag = prefs.getUserTag(norm)
         val snapshot = VietnamesePhoneClassifier.ConfigSnapshot(
             shieldEnabled = prefs.shieldEnabled,
-            profile = prefs.shieldProfile,
+            profile = prefs.getEffectiveShieldProfile(),
             blockInternationalWangiri = prefs.blockInternationalWangiri,
             blockAnonymous = prefs.blockAnonymousPrivate,
             blockedNumbers = prefs.getBlockedNumbers(),
@@ -155,7 +155,8 @@ class TelecomRepository(private val context: Context) {
             userTagTrust = userTag?.trustLevel,
             isSavedContact = contactName != null,
             contactName = contactName,
-            isEmergencyRepeatCall = isRepeatEmergency
+            isEmergencyRepeatCall = isRepeatEmergency,
+            communityDb = CommunitySpamDbManager.getActiveDb(context)
         )
         return VietnamesePhoneClassifier.classify(rawNumber, snapshot)
     }
@@ -205,7 +206,7 @@ class TelecomRepository(private val context: Context) {
                         rawNumber = rawNum,
                         cfg = VietnamesePhoneClassifier.ConfigSnapshot(
                             shieldEnabled = prefs.shieldEnabled,
-                            profile = prefs.shieldProfile,
+                            profile = prefs.getEffectiveShieldProfile(),
                             blockInternationalWangiri = prefs.blockInternationalWangiri,
                             blockAnonymous = prefs.blockAnonymousPrivate,
                             blockedNumbers = prefs.getBlockedNumbers(),
@@ -213,7 +214,8 @@ class TelecomRepository(private val context: Context) {
                             userTagLabel = userTag?.label,
                             userTagTrust = userTag?.trustLevel,
                             isSavedContact = cachedName != null,
-                            contactName = cachedName
+                            contactName = cachedName,
+                            communityDb = CommunitySpamDbManager.getActiveDb(context)
                         )
                     )
                     list.add(

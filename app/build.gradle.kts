@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.coloros17dialer"
         minSdk = 29
         targetSdk = 35
-        versionCode = 10000 + ciBuildNumber
-        versionName = if (ciBuildNumber > 0) "1.0.$ciBuildNumber" else "1.0.0"
+        versionCode = 20310 + ciBuildNumber
+        versionName = if (ciBuildNumber > 0) "2.3.$ciBuildNumber" else "2.3.1"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -59,6 +59,7 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = false
+        unitTests.isReturnDefaultValues = true
     }
 }
 
@@ -66,4 +67,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

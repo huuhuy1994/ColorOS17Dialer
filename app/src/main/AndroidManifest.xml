@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Core Telecom, Call Log, Contacts & Dual-SIM Permissions -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
@@ -24,6 +23,18 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SEND_SMS" />
 
+    <queries>
+        <package android:name="com.zing.zalo" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+    </queries>
+
     <application
         android:name=".DialerApp"
         android:allowBackup="true"
@@ -33,7 +44,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ColorOS17Dialer">
 
-        <!-- Main 4-Tab Dialer, Call Log, Contacts & Shield Activity -->
         <activity
             android:name=".ui.MainDialerActivity"
             android:exported="true"
@@ -62,7 +72,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Full-Screen Incoming & Active In-Call Liquid Glass Activity -->
         <activity
             android:name=".ui.InCallActivity"
             android:excludeFromRecents="true"
@@ -73,14 +82,12 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
-        <!-- Post-Call 1-Tap Quick Tag Overlay Activity -->
         <activity
             android:name=".ui.PostCallTagActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:theme="@style/Theme.ColorOS17Dialer.Translucent" />
 
-        <!-- System Call Screening Service (<10ms Spam Filter before ring) -->
         <service
             android:name=".service.SpamCallScreeningService"
             android:exported="true"
@@ -90,7 +97,6 @@
             </intent-filter>
         </service>
 
-        <!-- System Default Dialer InCallService -->
         <service
             android:name=".service.LiquidInCallService"
             android:exported="true"

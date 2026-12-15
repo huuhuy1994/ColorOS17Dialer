@@ -67,9 +67,21 @@ data class RecentCallItem(
     val id: Long,
     val number: String,
     val cachedName: String?,
-    val callType: Int, // CallLog.Calls.INCOMING_TYPE / OUTGOING_TYPE / MISSED_TYPE / BLOCKED_TYPE
+    val callType: Int,
     val timestampMs: Long,
     val durationSec: Long,
     val simSlotLabel: String,
     val assessment: CallerAssessment
+)
+
+data class GroupedRecentCall(
+    val primary: RecentCallItem,
+    val count: Int,
+    val items: List<RecentCallItem>
+)
+
+data class SpeedDialEntry(
+    val digit: Int,
+    val name: String,
+    val normalizedNumber: String
 )

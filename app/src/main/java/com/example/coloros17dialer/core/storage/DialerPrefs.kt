@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import com.example.coloros17dialer.core.model.CallerTrustLevel
 import com.example.coloros17dialer.core.model.GlassThemeMode
 import com.example.coloros17dialer.core.model.ShieldProfile
+import com.example.coloros17dialer.core.model.SpeedDialEntry
+import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -39,8 +41,97 @@ class DialerPrefs(context: Context) {
         set(v) = prefs.edit().putInt("blocked_spam_count", v.coerceAtLeast(0)).apply()
 
     var preferredSimSlot: Int
-        get() = prefs.getInt("preferred_sim_slot", 0) // 0 = SIM 1, 1 = SIM 2
+        get() = prefs.getInt("preferred_sim_slot", 0)
         set(v) = prefs.edit().putInt("preferred_sim_slot", v.coerceIn(0, 1)).apply()
+
+    // --- v2.2 NEW: Scheduled Shield AI ---
+    var shieldScheduleEnabled: Boolean
+        get() = prefs.getBoolean("shield_schedule_enabled", false)
+        set(v) = prefs.edit().putBoolean("shield_schedule_enabled", v).apply()
+
+    var shieldNightStartHour: Int
+        get() = prefs.getInt("shield_night_start_hour", 22).coerceIn(0, 23)
+        set(v) = prefs.edit().putInt("shield_night_start_hour", v.coerceIn(0, 23)).apply()
+
+    var shieldNightStartMinute: Int
+        get() = prefs.getInt("shield_night_start_min", 0).coerceIn(0, 59)
+        set(v) = prefs.edit().putInt("shield_night_start_min", v.coerceIn(0, 59)).apply()
+
+    var shieldNightEndHour: Int
+        get() = prefs.getInt("shield_night_end_hour", 7).coerceIn(0, 23)
+        set(v) = prefs.edit().putInt("shield_night_end_hour", v.coerceIn(0, 23)).apply()
+
+    var shieldNightEndMinute: Int
+        get() = prefs.getInt("shield_night_end_min", 0).coerceIn(0, 59)
+        set(v) = prefs.edit().putInt("shield_night_end_min", v.coerceIn(0, 59)).apply()
+
+    var shieldNoonRestEnabled: Boolean
+        get() = prefs.getBoolean("shield_noon_rest_enabled", false)
+        set(v) = prefs.edit().putBoolean("shield_noon_rest_enabled", v).apply()
+
+    fun getScheduleConfig(): ShieldScheduleEvaluator.ScheduleConfig =
+        ShieldScheduleEvaluator.ScheduleConfig(
+            enabled = shieldScheduleEnabled,
+            nightStartHour = shieldNightStartHour,
+            nightStartMinute = shieldNightStartMinute,
+            nightEndHour = shieldNightEndHour,
+            nightEndMinute = shieldNightEndMinute,
+            noonRestEnabled = shieldNoonRestEnabled
+        )
+
+    fun getEffectiveShieldProfile(): ShieldProfile =
+        ShieldScheduleEvaluator.resolveEffectiveProfileNow(shieldProfile, getScheduleConfig())
+
+    // --- v2.2 NEW: Call Log Grouping, Connect Haptic, Floating Mini Capsule & Voice Announcer ---
+    var groupConsecutiveCalls: Boolean
+        get() = prefs.getBoolean("group_consecutive_calls", true)
+        set(v) = prefs.edit().putBoolean("group_consecutive_calls", v).apply()
+
+    var vibrateOnCallConnect: Boolean
+        get() = prefs.getBoolean("vibrate_on_call_connect", true)
+        set(v) = prefs.edit().putBoolean("vibrate_on_call_connect", v).apply()
+
+    var floatingMiniCapsuleEnabled: Boolean
+        get() = prefs.getBoolean("floating_mini_capsule", true)
+        set(v) = prefs.edit().putBoolean("floating_mini_capsule", v).apply()
+
+    var announceCallerVoice: Boolean
+        get() = prefs.getBoolean("announce_caller_voice", true)
+        set(v) = prefs.edit().putBoolean("announce_caller_voice", v).apply()
+
+    var announceHeadsetOnly: Boolean
+        get() = prefs.getBoolean("announce_headset_only", true)
+        set(v) = prefs.edit().putBoolean("announce_headset_only", v).apply()
+
+    // --- v2.3 NEW: Community GitHub Spam DB & Android System Blocklist Sync ---
+    var autoSyncSystemBlocked: Boolean
+        get() = prefs.getBoolean("auto_sync_system_blocked", true)
+        set(v) = prefs.edit().putBoolean("auto_sync_system_blocked", v).apply()
+
+    var lastSystemBlockedSyncCount: Int
+        get() = prefs.getInt("last_sys_block_count", 0)
+        set(v) = prefs.edit().putInt("last_sys_block_count", v.coerceAtLeast(0)).apply()
+
+    var lastSystemBlockedSyncAtMs: Long
+        get() = prefs.getLong("last_sys_block_at_ms", 0L)
+        set(v) = prefs.edit().putLong("last_sys_block_at_ms", v).apply()
+
+    var communitySpamDbUrl: String
+        get() = prefs.getString("community_spam_db_url", "https://raw.githubusercontent.com/Huuhuy1994/ColorOS17Dialer/main/spam_db_vn.json")
+            ?: "https://raw.githubusercontent.com/Huuhuy1994/ColorOS17Dialer/main/spam_db_vn.json"
+        set(v) = prefs.edit().putString("community_spam_db_url", v.trim()).apply()
+
+    var communitySpamDbJson: String
+        get() = prefs.getString("community_spam_db_json", "") ?: ""
+        set(v) = prefs.edit().putString("community_spam_db_json", v).apply()
+
+    var communitySpamDbVersion: String
+        get() = prefs.getString("community_spam_db_version", "2026.12.15 (Mặc định)") ?: "2026.12.15 (Mặc định)"
+        set(v) = prefs.edit().putString("community_spam_db_version", v).apply()
+
+    var communitySpamDbSyncedAtMs: Long
+        get() = prefs.getLong("community_spam_db_synced_ms", 0L)
+        set(v) = prefs.edit().putLong("community_spam_db_synced_ms", v).apply()
 
     // --- 7 Smart Sensor Gestures ---
     var gestureFlipToSilence: Boolean
@@ -88,6 +179,47 @@ class DialerPrefs(context: Context) {
         get() = prefs.getInt("glass_blur_radius", 42).coerceIn(0, 80)
         set(v) = prefs.edit().putInt("glass_blur_radius", v.coerceIn(0, 80)).apply()
 
+    // --- v2.2 NEW: Speed Dial 2-9 ---
+    fun setSpeedDial(digit: Int, name: String, normalizedNumber: String) {
+        if (digit !in 2..9 || normalizedNumber.isBlank()) return
+        val root = JSONObject(prefs.getString("speed_dial_json", "{}") ?: "{}")
+        root.put(digit.toString(), JSONObject().apply {
+            put("name", name.trim().ifEmpty { normalizedNumber })
+            put("number", normalizedNumber.trim())
+        })
+        prefs.edit().putString("speed_dial_json", root.toString()).apply()
+    }
+
+    fun clearSpeedDial(digit: Int) {
+        if (digit !in 2..9) return
+        val root = JSONObject(prefs.getString("speed_dial_json", "{}") ?: "{}")
+        root.remove(digit.toString())
+        prefs.edit().putString("speed_dial_json", root.toString()).apply()
+    }
+
+    fun getSpeedDial(digit: Int): SpeedDialEntry? {
+        if (digit !in 2..9) return null
+        return try {
+            val root = JSONObject(prefs.getString("speed_dial_json", "{}") ?: "{}")
+            val key = digit.toString()
+            if (!root.has(key)) return null
+            val obj = root.getJSONObject(key)
+            val num = obj.optString("number", "")
+            if (num.isBlank()) return null
+            SpeedDialEntry(digit, obj.optString("name", num), num)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun getAllSpeedDials(): Map<Int, SpeedDialEntry> {
+        val out = LinkedHashMap<Int, SpeedDialEntry>()
+        for (d in 2..9) {
+            getSpeedDial(d)?.let { out[d] = it }
+        }
+        return out
+    }
+
     // --- Custom Blocked Numbers, Prefixes & User Quick Tags ---
     fun getBlockedNumbers(): Set<String> =
         prefs.getStringSet("blocked_numbers", emptySet())?.toSet() ?: emptySet()
@@ -99,8 +231,19 @@ class DialerPrefs(context: Context) {
     }
 
     fun removeBlockedNumber(normalized: String) {
+        if (normalized.isBlank()) return
         val next = getBlockedNumbers().toMutableSet().apply { remove(normalized) }
         prefs.edit().putStringSet("blocked_numbers", next).apply()
+        // Also clear any SCAM_BLOCKED user tag so unblocking works completely!
+        try {
+            val root = JSONObject(prefs.getString("user_tags_json", "{}") ?: "{}")
+            val obj = root.optJSONObject(normalized)
+            if (obj != null && obj.optString("trust") == CallerTrustLevel.SCAM_BLOCKED.name) {
+                root.remove(normalized)
+                prefs.edit().putString("user_tags_json", root.toString()).apply()
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     fun getBlockedPrefixes(): Set<String> =
@@ -164,14 +307,12 @@ class DialerPrefs(context: Context) {
             ""
         }
 
-    // Tracks recent unknown callers for "Emergency Repeat Breakthrough" (2 calls within 3 minutes)
     fun recordAndCheckRepeatCall(normalized: String, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (normalized.isBlank()) return false
         val windowMs = 3 * 60 * 1000L
         val root = JSONObject(prefs.getString("recent_unknown_calls_json", "{}") ?: "{}")
         val prevMs = root.optLong(normalized, 0L)
         root.put(normalized, nowMs)
-        // Prune stale timestamps
         val keys = root.keys().asSequence().toList()
         for (k in keys) {
             if (nowMs - root.optLong(k, 0L) > windowMs * 2) root.remove(k)
@@ -183,12 +324,25 @@ class DialerPrefs(context: Context) {
     fun exportBackupJson(): String {
         val out = JSONObject()
         out.put("app", "ColorOS17Dialer")
-        out.put("version", 1)
+        out.put("version", 3)
+        out.put("auto_sync_system_blocked", autoSyncSystemBlocked)
+        out.put("community_spam_db_url", communitySpamDbUrl)
         out.put("shield_enabled", shieldEnabled)
         out.put("shield_profile", shieldProfile.id)
+        out.put("shield_schedule_enabled", shieldScheduleEnabled)
+        out.put("shield_night_start_hour", shieldNightStartHour)
+        out.put("shield_night_start_min", shieldNightStartMinute)
+        out.put("shield_night_end_hour", shieldNightEndHour)
+        out.put("shield_night_end_min", shieldNightEndMinute)
+        out.put("shield_noon_rest_enabled", shieldNoonRestEnabled)
         out.put("block_intl_wangiri", blockInternationalWangiri)
         out.put("block_anonymous", blockAnonymousPrivate)
         out.put("emergency_repeat_bypass", emergencyRepeatBypass)
+        out.put("group_consecutive_calls", groupConsecutiveCalls)
+        out.put("vibrate_on_call_connect", vibrateOnCallConnect)
+        out.put("floating_mini_capsule", floatingMiniCapsuleEnabled)
+        out.put("announce_caller_voice", announceCallerVoice)
+        out.put("announce_headset_only", announceHeadsetOnly)
         out.put("glass_theme_mode", glassThemeMode.id)
         out.put("glass_opacity_pct", glassOpacityPct)
         out.put("glass_blur_radius", glassBlurRadius)
@@ -196,6 +350,7 @@ class DialerPrefs(context: Context) {
         out.put("blocked_prefixes", JSONArray(getBlockedPrefixes().toList()))
         out.put("user_tags", JSONObject(prefs.getString("user_tags_json", "{}") ?: "{}"))
         out.put("call_notes", JSONObject(prefs.getString("call_notes_json", "{}") ?: "{}"))
+        out.put("speed_dials", JSONObject(prefs.getString("speed_dial_json", "{}") ?: "{}"))
         return out.toString(2)
     }
 
@@ -205,9 +360,23 @@ class DialerPrefs(context: Context) {
             if (root.optString("app") != "ColorOS17Dialer") return false
             shieldEnabled = root.optBoolean("shield_enabled", true)
             shieldProfile = ShieldProfile.fromId(root.optString("shield_profile"))
+            shieldScheduleEnabled = root.optBoolean("shield_schedule_enabled", false)
+            shieldNightStartHour = root.optInt("shield_night_start_hour", 22)
+            shieldNightStartMinute = root.optInt("shield_night_start_min", 0)
+            shieldNightEndHour = root.optInt("shield_night_end_hour", 7)
+            shieldNightEndMinute = root.optInt("shield_night_end_min", 0)
+            shieldNoonRestEnabled = root.optBoolean("shield_noon_rest_enabled", false)
             blockInternationalWangiri = root.optBoolean("block_intl_wangiri", true)
             blockAnonymousPrivate = root.optBoolean("block_anonymous", true)
             emergencyRepeatBypass = root.optBoolean("emergency_repeat_bypass", true)
+            groupConsecutiveCalls = root.optBoolean("group_consecutive_calls", true)
+            vibrateOnCallConnect = root.optBoolean("vibrate_on_call_connect", true)
+            floatingMiniCapsuleEnabled = root.optBoolean("floating_mini_capsule", true)
+            announceCallerVoice = root.optBoolean("announce_caller_voice", true)
+            announceHeadsetOnly = root.optBoolean("announce_headset_only", true)
+            autoSyncSystemBlocked = root.optBoolean("auto_sync_system_blocked", true)
+            val savedUrl = root.optString("community_spam_db_url", "")
+            if (savedUrl.isNotBlank()) communitySpamDbUrl = savedUrl
             glassThemeMode = GlassThemeMode.fromId(root.optString("glass_theme_mode"))
             glassOpacityPct = root.optInt("glass_opacity_pct", 74)
             glassBlurRadius = root.optInt("glass_blur_radius", 42)
@@ -231,6 +400,9 @@ class DialerPrefs(context: Context) {
             }
             root.optJSONObject("call_notes")?.let {
                 prefs.edit().putString("call_notes_json", it.toString()).apply()
+            }
+            root.optJSONObject("speed_dials")?.let {
+                prefs.edit().putString("speed_dial_json", it.toString()).apply()
             }
             true
         } catch (_: Throwable) {
