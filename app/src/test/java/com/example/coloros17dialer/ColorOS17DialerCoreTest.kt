@@ -11,6 +11,7 @@ import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier.ConfigSnapshot
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
 import com.example.coloros17dialer.core.update.InAppUpdateManager
+import com.example.coloros17dialer.core.util.AppIconStyle
 import com.example.coloros17dialer.core.util.ZaloLauncher
 import com.example.coloros17dialer.core.voice.CallerVoiceAnnouncer
 import org.junit.Assert.assertEquals
@@ -192,5 +193,14 @@ class ColorOS17DialerCoreTest {
 
         val disabledCfg = ConfigSnapshot(verifiedUtilityIdEnabled = false)
         assertEquals(CallerTrustLevel.NEUTRAL_UNKNOWN, VietnamesePhoneClassifier.classify("1900636677", disabledCfg).trustLevel)
+    }
+
+    @Test
+    fun resolvesAllThreeLiquidGlassAppIconStyles() {
+        assertEquals(AppIconStyle.SLATE, AppIconStyle.fromId(null))
+        assertEquals(AppIconStyle.SLATE, AppIconStyle.fromId("slate"))
+        assertEquals(AppIconStyle.EMERALD, AppIconStyle.fromId("emerald"))
+        assertEquals(AppIconStyle.CRYSTAL, AppIconStyle.fromId("crystal"))
+        assertEquals(3, AppIconStyle.entries.size)
     }
 }
