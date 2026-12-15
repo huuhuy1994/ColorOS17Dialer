@@ -40,6 +40,18 @@ class DialerPrefs(context: Context) {
         get() = prefs.getInt("blocked_spam_count", 0)
         set(v) = prefs.edit().putInt("blocked_spam_count", v.coerceAtLeast(0)).apply()
 
+    var blockedScamCount: Int
+        get() = prefs.getInt("blocked_scam_count", 0)
+        set(v) = prefs.edit().putInt("blocked_scam_count", v.coerceAtLeast(0)).apply()
+
+    var verifiedUtilityIdEnabled: Boolean
+        get() = prefs.getBoolean("verified_utility_id_enabled", true)
+        set(v) = prefs.edit().putBoolean("verified_utility_id_enabled", v).apply()
+
+    var postCallTagEnabled: Boolean
+        get() = prefs.getBoolean("post_call_tag_enabled", true)
+        set(v) = prefs.edit().putBoolean("post_call_tag_enabled", v).apply()
+
     var preferredSimSlot: Int
         get() = prefs.getInt("preferred_sim_slot", 0)
         set(v) = prefs.edit().putInt("preferred_sim_slot", v.coerceIn(0, 1)).apply()

@@ -25,9 +25,7 @@ import com.example.coloros17dialer.ui.InCallActivity
 import kotlin.math.abs
 
 /**
- * Draggable Floating Liquid Glass Mini Capsule shown over other apps (Zalo, Maps, Notes)
- * when an active call is minimized. Tap to return to full-screen InCallActivity, or tap
- * quick Mute / End Call directly on the floating pill.
+ * 120Hz Spring-Animated Floating Liquid Glass Mini Capsule (matching Screen 4 of the v3.0 blueprint).
  */
 class FloatingCallCapsuleController(private val context: Context) {
 
@@ -38,7 +36,6 @@ class FloatingCallCapsuleController(private val context: Context) {
     private var params: WindowManager.LayoutParams? = null
     private var waveform: AudioWaveformView? = null
     private var tvLabel: TextView? = null
-    private var muteIcon: ImageView? = null
     private var callerDisplay: String = "Đang gọi"
     private var isMutedState = false
 
@@ -85,7 +82,7 @@ class FloatingCallCapsuleController(private val context: Context) {
                 density = d,
                 radiusDp = 26f,
                 tintColor = palette.accentEmerald,
-                tintStrength = 0.16f,
+                tintStrength = 0.22f,
                 isCapsuleDock = true
             )
             elevation = 10f * d
@@ -118,7 +115,6 @@ class FloatingCallCapsuleController(private val context: Context) {
                 setColorFilter(palette.textSecondary)
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
-            muteIcon = iv
             addView(iv, FrameLayout.LayoutParams(dp(15f), dp(15f), Gravity.CENTER))
             setOnClickListener {
                 isMutedState = !isMutedState
@@ -156,9 +152,9 @@ class FloatingCallCapsuleController(private val context: Context) {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = dp(16f)
-            y = dp(96f)
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = dp(48f)
         }
 
         var startX = 0
@@ -192,9 +188,7 @@ class FloatingCallCapsuleController(private val context: Context) {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        openFullCallScreen()
-                    }
+                    if (!moved) openFullCallScreen()
                     true
                 }
                 else -> false
@@ -205,6 +199,7 @@ class FloatingCallCapsuleController(private val context: Context) {
             wm?.addView(pill, lp)
             capsuleRoot = pill
             params = lp
+            UnifiedGlassTokens.springRevealView(pill, slideFromY = -dp(18f).toFloat(), startScale = 0.84f)
             mainHandler.post(timerTick)
         } catch (_: Throwable) {
             wf.stopAnimating()

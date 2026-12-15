@@ -292,5 +292,6 @@ object LiquidGlassBottomSheet {
             WindowManager.LayoutParams.MATCH_PARENT
         )
         dialog.show()
+        UnifiedGlassTokens.springRevealView(sheet, slideFromY = 56f * d, startScale = 0.96f)
     }
 }

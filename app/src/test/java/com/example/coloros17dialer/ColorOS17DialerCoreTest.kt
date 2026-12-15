@@ -183,4 +183,14 @@ class ColorOS17DialerCoreTest {
         assertEquals(CallerTrustLevel.SCAM_BLOCKED, res.trustLevel)
         assertTrue(res.shouldDisallow)
     }
+
+    @Test
+    fun respectsVerifiedUtilityToggleAndV3VersionParsing() {
+        assertEquals(30000, InAppUpdateManager.parseVersionCodeFromTag("v3.0.0"))
+        val enabledCfg = ConfigSnapshot(verifiedUtilityIdEnabled = true)
+        assertEquals(CallerTrustLevel.VERIFIED_UTILITY, VietnamesePhoneClassifier.classify("1900636677", enabledCfg).trustLevel)
+
+        val disabledCfg = ConfigSnapshot(verifiedUtilityIdEnabled = false)
+        assertEquals(CallerTrustLevel.NEUTRAL_UNKNOWN, VietnamesePhoneClassifier.classify("1900636677", disabledCfg).trustLevel)
+    }
 }

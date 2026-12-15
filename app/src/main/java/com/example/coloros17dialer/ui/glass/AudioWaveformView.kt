@@ -4,20 +4,19 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.os.Handler
-import android.os.Looper
+import android.view.Choreographer
 import android.view.View
 import kotlin.math.sin
 
 /**
- * Sleek animated HD Voice audio waveform flanking the active call timer inside the top
- * Dynamic Liquid Glass Capsule (matching the right phone of the approved ColorOS 17 mockup).
+ * 120Hz Choreographer-synced HD Voice audio waveform flanking the active call timer inside
+ * the top Dynamic Liquid Glass Capsule.
  */
 class AudioWaveformView(
     context: Context,
-    private val barColor: Int = Color.parseColor("#60A5FA"),
+    private var barColor: Int = Color.parseColor("#1ED396"),
     private val phaseOffset: Float = 0f
-) : View(context) {
+) : View(context), Choreographer.FrameCallback {
 
     private val d = resources.displayMetrics.density
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -28,25 +27,36 @@ class AudioWaveformView(
 
     private var phase = phaseOffset
     private var animating = false
-    private val handler = Handler(Looper.getMainLooper())
-    private val tick = object : Runnable {
-        override fun run() {
-            if (!animating) return
-            phase += 0.28f
-            invalidate()
-            handler.postDelayed(this, 60L)
-        }
+    private var lastFrameNanos = 0L
+
+    fun setWaveColor(color: Int) {
+        barColor = color
+        barPaint.color = color
+        invalidate()
     }
 
     fun startAnimating() {
         if (animating) return
         animating = true
-        handler.post(tick)
+        lastFrameNanos = 0L
+        Choreographer.getInstance().postFrameCallback(this)
     }
 
     fun stopAnimating() {
+        if (!animating) return
         animating = false
-        handler.removeCallbacks(tick)
+        Choreographer.getInstance().removeFrameCallback(this)
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        if (!animating) return
+        if (lastFrameNanos != 0L) {
+            val dtSec = ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            phase += dtSec * 5.2f
+        }
+        lastFrameNanos = frameTimeNanos
+        invalidate()
+        Choreographer.getInstance().postFrameCallback(this)
     }
 
     override fun onDetachedFromWindow() {
@@ -68,7 +78,7 @@ class AudioWaveformView(
 
         for (i in 0 until count) {
             val x = spacing * (i + 1)
-            val wave = 0.45f + 0.55f * ((sin(phase + i * 0.95f) + 1f) * 0.5f)
+            val wave = 0.42f + 0.58f * ((sin(phase + i * 0.95f) + 1f) * 0.5f)
             val halfH = (h * 0.44f) * baseWeights[i] * wave
             barPaint.alpha = (155 + (wave * 95f).toInt()).coerceIn(120, 255)
             canvas.drawLine(x, cy - halfH, x, cy + halfH, barPaint)

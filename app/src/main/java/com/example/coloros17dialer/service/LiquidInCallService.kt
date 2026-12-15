@@ -169,6 +169,7 @@ class LiquidInCallService : InCallService() {
     }
 
     private fun maybeShowPostCallQuickTag() {
+        if (!DialerPrefs(this).postCallTagEnabled) return
         val norm = VietnamesePhoneClassifier.normalizeNumber(rawPhoneNumber)
         if (norm.isEmpty()) return
         val assessment = TelecomRepository(this).evaluateNumber(rawPhoneNumber)

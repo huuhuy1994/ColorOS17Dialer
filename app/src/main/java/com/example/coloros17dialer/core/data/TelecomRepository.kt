@@ -156,6 +156,7 @@ class TelecomRepository(private val context: Context) {
             isSavedContact = contactName != null,
             contactName = contactName,
             isEmergencyRepeatCall = isRepeatEmergency,
+            verifiedUtilityIdEnabled = prefs.verifiedUtilityIdEnabled,
             communityDb = CommunitySpamDbManager.getActiveDb(context)
         )
         return VietnamesePhoneClassifier.classify(rawNumber, snapshot)
@@ -215,6 +216,7 @@ class TelecomRepository(private val context: Context) {
                             userTagTrust = userTag?.trustLevel,
                             isSavedContact = cachedName != null,
                             contactName = cachedName,
+                            verifiedUtilityIdEnabled = prefs.verifiedUtilityIdEnabled,
                             communityDb = CommunitySpamDbManager.getActiveDb(context)
                         )
                     )

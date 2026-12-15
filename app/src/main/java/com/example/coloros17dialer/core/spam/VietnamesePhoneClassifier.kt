@@ -27,6 +27,7 @@ object VietnamesePhoneClassifier {
         val contactName: String? = null,
         val isEmergencyRepeatCall: Boolean = false,
         val recentShortRingsCount: Int = 0,
+        val verifiedUtilityIdEnabled: Boolean = true,
         val communityDb: CommunitySpamDbManager.CommunitySpamDb? = null
     )
 
@@ -244,7 +245,7 @@ object VietnamesePhoneClassifier {
 
         // 4. Verified Logistics / Banking Utility Whitelist (Community JSON + Built-in)
         // Checked BEFORE generic prefix rules so exact verified numbers (e.g. Grab 02871087108) always pass!
-        val communityUtil = cfg.communityDb?.verifiedUtilities?.firstOrNull { norm.startsWith(it.prefix) }
+        val communityUtil = if (cfg.verifiedUtilityIdEnabled) cfg.communityDb?.verifiedUtilities?.firstOrNull { norm.startsWith(it.prefix) } else null
         if (communityUtil != null) {
             return CallerAssessment(
                 normalizedNumber = norm,
@@ -257,7 +258,7 @@ object VietnamesePhoneClassifier {
                 shouldSilence = false
             )
         }
-        val matchedUtility = verifiedUtilityPrefixes.firstOrNull { (pfx, _) -> norm.startsWith(pfx) }
+        val matchedUtility = if (cfg.verifiedUtilityIdEnabled) verifiedUtilityPrefixes.firstOrNull { (pfx, _) -> norm.startsWith(pfx) } else null
         if (matchedUtility != null) {
             return CallerAssessment(
                 normalizedNumber = norm,

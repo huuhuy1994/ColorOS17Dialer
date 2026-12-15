@@ -1,0 +1,287 @@
+package com.example.coloros17dialer.ui.adapter
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.provider.CallLog
+import android.text.format.DateUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import com.example.coloros17dialer.R
+import com.example.coloros17dialer.core.model.CallerTrustLevel
+import com.example.coloros17dialer.core.model.ContactItem
+import com.example.coloros17dialer.core.model.GroupedRecentCall
+import com.example.coloros17dialer.ui.glass.UnifiedGlassTokens
+
+class CallLogAdapter(
+    private val context: Context,
+    private var palette: UnifiedGlassTokens.Palette,
+    private val onRowClick: (GroupedRecentCall) -> Unit,
+    private val onCallClick: (String) -> Unit
+) : RecyclerView.Adapter<CallLogAdapter.CallHolder>() {
+
+    private var items: List<GroupedRecentCall> = emptyList()
+    private val d = context.resources.displayMetrics.density
+    private fun dp(v: Float) = (v * d).toInt()
+
+    fun submitList(newItems: List<GroupedRecentCall>, newPalette: UnifiedGlassTokens.Palette = palette) {
+        palette = newPalette
+        items = newItems
+        notifyDataSetChanged()
+    }
+
+    class CallHolder(
+        val root: LinearLayout,
+        val badgeBox: FrameLayout,
+        val badgeIcon: ImageView,
+        val titleTv: TextView,
+        val verifiedIcon: ImageView,
+        val statusTv: TextView,
+        val metaTv: TextView,
+        val callBtn: FrameLayout
+    ) : RecyclerView.ViewHolder(root)
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CallHolder {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
+            layoutParams = RecyclerView.LayoutParams(
+                RecyclerView.LayoutParams.MATCH_PARENT,
+                RecyclerView.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
+        }
+        UnifiedGlassTokens.attachSpringPress(card)
+
+        val badgeIcon = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        val badgeBox = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(12f) }
+            addView(badgeIcon, FrameLayout.LayoutParams(dp(18f), dp(18f), Gravity.CENTER))
+        }
+
+        val textCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val titleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 1
+        }
+        val verifiedIcon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_verified_seal)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(14f), dp(14f)).apply { marginStart = dp(5f) }
+        }
+        titleRow.addView(titleTv)
+        titleRow.addView(verifiedIcon)
+
+        val statusTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            maxLines = 1
+        }
+        val metaTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(palette.textMuted)
+        }
+        textCol.addView(titleRow)
+        textCol.addView(statusTv)
+        textCol.addView(metaTv)
+
+        val callBtn = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
+            addView(
+                ImageView(context).apply {
+                    setImageResource(R.drawable.ic_phone_outline)
+                    setColorFilter(palette.accentEmerald)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                },
+                FrameLayout.LayoutParams(dp(16f), dp(16f), Gravity.CENTER)
+            )
+        }
+        UnifiedGlassTokens.attachSpringPress(callBtn)
+
+        card.addView(badgeBox)
+        card.addView(textCol)
+        card.addView(callBtn)
+
+        return CallHolder(card, badgeBox, badgeIcon, titleTv, verifiedIcon, statusTv, metaTv, callBtn)
+    }
+
+    override fun onBindViewHolder(h: CallHolder, position: Int) {
+        val group = items[position]
+        val item = group.primary
+        val accent = UnifiedGlassTokens.trustAccentColor(item.assessment.trustLevel, palette)
+
+        val statusIconRes = when (item.assessment.trustLevel) {
+            CallerTrustLevel.CONTACT -> R.drawable.ic_nav_contacts
+            CallerTrustLevel.VERIFIED_UTILITY -> R.drawable.ic_status_verified
+            CallerTrustLevel.SUSPICIOUS_ANNOY -> R.drawable.ic_status_warning
+            CallerTrustLevel.SCAM_BLOCKED -> R.drawable.ic_status_blocked
+            CallerTrustLevel.NEUTRAL_UNKNOWN -> R.drawable.ic_phone_outline
+        }
+        h.badgeBox.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 19f, tintColor = accent, tintStrength = 0.42f)
+        h.badgeIcon.setImageResource(statusIconRes)
+        h.badgeIcon.setColorFilter(Color.WHITE)
+
+        val baseTitle = item.cachedName ?: item.assessment.displayNumber
+        h.titleTv.text = if (group.count > 1) "$baseTitle (${group.count})" else baseTitle
+        h.titleTv.setTextColor(if (item.callType == CallLog.Calls.MISSED_TYPE) palette.accentCoral else palette.textPrimary)
+
+        val showVerified = item.assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
+            item.assessment.trustLevel == CallerTrustLevel.CONTACT
+        h.verifiedIcon.visibility = if (showVerified) android.view.View.VISIBLE else android.view.View.GONE
+        h.verifiedIcon.setColorFilter(palette.accentEmerald)
+
+        val statusLine = if (item.assessment.trustLevel == CallerTrustLevel.CONTACT) {
+            "Danh bạ · ${item.assessment.carrierName}"
+        } else {
+            item.assessment.categoryLabel
+        }
+        val statusColor = if (item.callType == CallLog.Calls.MISSED_TYPE &&
+            item.assessment.trustLevel == CallerTrustLevel.CONTACT
+        ) palette.accentCoral else accent
+        h.statusTv.text = statusLine
+        h.statusTv.setTextColor(statusColor)
+
+        val relTime = DateUtils.getRelativeTimeSpanString(
+            item.timestampMs,
+            System.currentTimeMillis(),
+            DateUtils.MINUTE_IN_MILLIS
+        )
+        h.metaTv.text = "$relTime · ${item.simSlotLabel}"
+
+        h.root.setOnClickListener { onRowClick(group) }
+        h.callBtn.setOnClickListener { onCallClick(item.number) }
+    }
+
+    override fun getItemCount(): Int = items.size
+}
+
+class ContactsAdapter(
+    private val context: Context,
+    private var palette: UnifiedGlassTokens.Palette,
+    private val onTapCall: (ContactItem) -> Unit,
+    private val onLongPressActions: (ContactItem) -> Unit
+) : RecyclerView.Adapter<ContactsAdapter.ContactHolder>() {
+
+    private var items: List<ContactItem> = emptyList()
+    private val d = context.resources.displayMetrics.density
+    private fun dp(v: Float) = (v * d).toInt()
+
+    fun submitList(newItems: List<ContactItem>, newPalette: UnifiedGlassTokens.Palette = palette) {
+        palette = newPalette
+        items = newItems
+        notifyDataSetChanged()
+    }
+
+    class ContactHolder(
+        val root: LinearLayout,
+        val avatarTv: TextView,
+        val starIcon: ImageView,
+        val nameTv: TextView,
+        val phoneTv: TextView
+    ) : RecyclerView.ViewHolder(root)
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ContactHolder {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13f), dp(10f), dp(13f), dp(10f))
+            layoutParams = RecyclerView.LayoutParams(
+                RecyclerView.LayoutParams.MATCH_PARENT,
+                RecyclerView.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
+        }
+        UnifiedGlassTokens.attachSpringPress(row)
+
+        val avatarTv = TextView(context).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(12f) }
+        }
+
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val nameRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val starIcon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_star_filled)
+            setColorFilter(palette.accentAmber)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(13f), dp(13f)).apply { marginEnd = dp(5f) }
+        }
+        val nameTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+            maxLines = 1
+        }
+        nameRow.addView(starIcon)
+        nameRow.addView(nameTv)
+
+        val phoneTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(palette.textSecondary)
+        }
+        col.addView(nameRow)
+        col.addView(phoneTv)
+
+        val callBtn = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
+            addView(
+                ImageView(context).apply {
+                    setImageResource(R.drawable.ic_phone_outline)
+                    setColorFilter(palette.accentEmerald)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                },
+                FrameLayout.LayoutParams(dp(16f), dp(16f), Gravity.CENTER)
+            )
+        }
+
+        row.addView(avatarTv)
+        row.addView(col)
+        row.addView(callBtn)
+        return ContactHolder(row, avatarTv, starIcon, nameTv, phoneTv)
+    }
+
+    override fun onBindViewHolder(h: ContactHolder, position: Int) {
+        val c = items[position]
+        val avatarAccent = if (c.isStarred) palette.accentAmber else palette.accentEmerald
+        h.avatarTv.text = c.name.firstOrNull()?.uppercase() ?: "?"
+        h.avatarTv.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 19f, tintColor = avatarAccent, tintStrength = 0.42f)
+        h.starIcon.visibility = if (c.isStarred) android.view.View.VISIBLE else android.view.View.GONE
+        h.nameTv.text = c.name
+        h.phoneTv.text = c.phoneNumber
+
+        h.root.setOnClickListener { onTapCall(c) }
+        h.root.setOnLongClickListener {
+            onLongPressActions(c)
+            true
+        }
+    }
+
+    override fun getItemCount(): Int = items.size
+}

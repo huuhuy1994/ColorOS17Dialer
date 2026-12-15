@@ -1,6 +1,5 @@
 package com.example.coloros17dialer.ui.glass
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -10,8 +9,13 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
-import android.view.animation.DecelerateInterpolator
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 
+/**
+ * 120Hz Spring-Physics Liquid Glass Switch (Emerald/Cobalt active glow + elastic thumb).
+ */
 class LiquidGlassSwitch @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -22,13 +26,13 @@ class LiquidGlassSwitch @JvmOverloads constructor(
         set(value) {
             if (field == value) return
             field = value
-            animateThumb(if (value) 1f else 0f)
+            springThumbTo(if (value) 100f else 0f)
         }
 
     var onCheckedChanged: ((Boolean) -> Unit)? = null
 
-    private var thumbPos = 0f
-    private var animator: ValueAnimator? = null
+    private var thumbPos = 0f // 0f..1f
+    private var springAnim: SpringAnimation? = null
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -52,23 +56,31 @@ class LiquidGlassSwitch @JvmOverloads constructor(
     }
 
     fun setCheckedImmediate(checked: Boolean) {
-        animator?.cancel()
+        springAnim?.cancel()
         isChecked = checked
         thumbPos = if (checked) 1f else 0f
         invalidate()
     }
 
-    private fun animateThumb(target: Float) {
-        animator?.cancel()
-        animator = ValueAnimator.ofFloat(thumbPos, target).apply {
-            duration = 175L
-            interpolator = DecelerateInterpolator()
-            addUpdateListener {
-                thumbPos = it.animatedValue as Float
+    private fun springThumbTo(target100: Float) {
+        springAnim?.cancel()
+        val holder = FloatValueHolder(thumbPos * 100f)
+        springAnim = SpringAnimation(holder).apply {
+            spring = SpringForce(target100).apply {
+                stiffness = 380f
+                dampingRatio = 0.78f
+            }
+            addUpdateListener { _, v, _ ->
+                thumbPos = (v / 100f).coerceIn(0f, 1f)
                 invalidate()
             }
             start()
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        springAnim?.cancel()
+        super.onDetachedFromWindow()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -84,10 +96,10 @@ class LiquidGlassSwitch @JvmOverloads constructor(
 
         trackRect.set(d * 0.6f, d * 0.6f, w - d * 0.6f, h - d * 0.6f)
 
-        val offTop = Color.argb(190, 44, 56, 76)
-        val offBot = Color.argb(190, 28, 36, 50)
-        val onTop = Color.parseColor("#4F94FF")
-        val onBot = Color.parseColor("#2563EB")
+        val offTop = Color.argb(190, 44, 58, 76)
+        val offBot = Color.argb(190, 26, 36, 48)
+        val onTop = Color.parseColor("#25E0A0")
+        val onBot = Color.parseColor("#0EA571")
 
         val topCol = UnifiedGlassTokens.blendColor(offTop, onTop, thumbPos)
         val botCol = UnifiedGlassTokens.blendColor(offBot, onBot, thumbPos)
@@ -95,7 +107,7 @@ class LiquidGlassSwitch @JvmOverloads constructor(
         trackPaint.shader = LinearGradient(0f, 0f, 0f, h, topCol, botCol, Shader.TileMode.CLAMP)
         canvas.drawRoundRect(trackRect, r, r, trackPaint)
 
-        rimPaint.color = Color.argb((75 + thumbPos * 75).toInt(), 210, 232, 255)
+        rimPaint.color = Color.argb((75 + thumbPos * 85).toInt(), 210, 242, 238)
         canvas.drawRoundRect(trackRect, r, r, rimPaint)
 
         val pad = 3.2f * d
