@@ -1,0 +1,96 @@
+name: Auto-Update Vietnamese Spam DB (Daily)
+
+on:
+  schedule:
+    # Runs daily at 02:00 AM Vietnam time (19:00 UTC)
+    - cron: "0 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-spam-db:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate, Normalize & Refresh spam_db_vn.json
+        run: |
+          python3 - << 'EOF'
+          import json, datetime, pathlib, re
+
+          db_path = pathlib.Path("spam_db_vn.json")
+          asset_path = pathlib.Path("app/src/main/assets/spam_db_vn.json")
+          data = json.loads(db_path.read_text(encoding="utf-8"))
+
+          def norm_vn(num: str) -> str:
+              s = num.strip()
+              has_plus = s.startswith("+")
+              digits = re.sub(r"\D", "", s)
+              if digits.startswith("84") and len(digits) >= 11:
+                  return "0" + digits[2:]
+              return f"+{digits}" if has_plus else digits
+
+          seen_nums = set()
+          clean_numbers = []
+          for item in data.get("spam_numbers", []):
+              n = norm_vn(item.get("number", ""))
+              if len(n) >= 6 and n not in seen_nums:
+                  seen_nums.add(n)
+                  item["number"] = n
+                  clean_numbers.append(item)
+
+          seen_pfx = set()
+          clean_prefixes = []
+          for item in data.get("spam_prefixes", []):
+              p = norm_vn(item.get("prefix", ""))
+              if len(p) >= 3 and p not in seen_pfx:
+                  seen_pfx.add(p)
+                  item["prefix"] = p
+                  clean_prefixes.append(item)
+          clean_prefixes.sort(key=lambda x: len(x["prefix"]), reverse=True)
+
+          seen_util = set()
+          clean_utils = []
+          for item in data.get("verified_utilities", []):
+              p = norm_vn(item.get("prefix", ""))
+              if len(p) >= 3 and p not in seen_util:
+                  seen_util.add(p)
+                  item["prefix"] = p
+                  clean_utils.append(item)
+          clean_utils.sort(key=lambda x: len(x["prefix"]), reverse=True)
+
+          vn_now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7)))
+          today_str = vn_now.strftime("%Y-%m-%d")
+          data["version"] = vn_now.strftime("%Y.%m.%d")
+          data["updated_at"] = today_str
+          data["verified_utilities"] = clean_utils
+          data["spam_prefixes"] = clean_prefixes
+          data["spam_numbers"] = clean_numbers
+
+          formatted = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+          db_path.write_text(formatted, encoding="utf-8")
+          if asset_path.parent.exists():
+              asset_path.write_text(formatted, encoding="utf-8")
+
+          print(f"Refreshed spam_db_vn.json -> v{data['version']}")
+          EOF
+
+      - name: Commit & Push Updated Spam DB
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add spam_db_vn.json app/src/main/assets/spam_db_vn.json
+          if ! git diff --staged --quiet; then
+            git commit -m "chore(spam-db): daily refresh $(date -u +'%Y-%m-%d')"
+            git push
+          else
+            echo "No changes to commit."
+          fi
