@@ -116,6 +116,26 @@ class DialerPrefs(context: Context) {
         set(v) = prefs.edit().putBoolean("announce_headset_only", v).apply()
 
     // --- v2.3 NEW: Community GitHub Spam DB & Android System Blocklist Sync ---
+    // --- v3.2 NEW: Daily Spam DB Auto-Sync & Ecosystem Glass Sync with Keyboard ---
+    var autoDailySpamSync: Boolean
+        get() = prefs.getBoolean("auto_daily_spam_sync", true)
+        set(v) = prefs.edit().putBoolean("auto_daily_spam_sync", v).apply()
+
+    var ecosystemGlassSyncEnabled: Boolean
+        get() = prefs.getBoolean("ecosystem_glass_sync", true)
+        set(v) = prefs.edit().putBoolean("ecosystem_glass_sync", v).apply()
+
+    var ecosystemBorderGlowPct: Int
+        get() = prefs.getInt("ecosystem_border_glow_pct", 65).coerceIn(0, 100)
+        set(v) = prefs.edit().putInt("ecosystem_border_glow_pct", v.coerceIn(0, 100)).apply()
+
+    var ecosystemAccentHex: String?
+        get() = prefs.getString("ecosystem_accent_hex", null)?.takeIf { it.isNotBlank() }
+        set(v) {
+            if (v.isNullOrBlank()) prefs.edit().remove("ecosystem_accent_hex").apply()
+            else prefs.edit().putString("ecosystem_accent_hex", v.trim()).apply()
+        }
+
     var autoSyncSystemBlocked: Boolean
         get() = prefs.getBoolean("auto_sync_system_blocked", true)
         set(v) = prefs.edit().putBoolean("auto_sync_system_blocked", v).apply()

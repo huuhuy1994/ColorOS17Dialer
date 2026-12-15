@@ -89,6 +89,15 @@ object UnifiedGlassTokens {
         val blurNorm = (prefs.glassBlurRadius.coerceIn(0, 80) / 80f)
         val acrylicBoost = if (powerSave || prefs.glassBlurRadius == 0) 20 else 0
 
+        val ecoAccent: Int? = if (prefs.ecosystemGlassSyncEnabled) {
+            prefs.ecosystemAccentHex?.let {
+                try { Color.parseColor(it) } catch (_: Throwable) { null }
+            }
+        } else null
+        val glowScale = if (prefs.ecosystemGlassSyncEnabled) {
+            (prefs.ecosystemBorderGlowPct.coerceIn(0, 100) / 65f).coerceIn(0.25f, 1.55f)
+        } else 1.0f
+
         return if (dark) {
             val topA = (opNorm * 194f + acrylicBoost).roundToInt().coerceIn(85, 232)
             val botA = (opNorm * 162f + acrylicBoost).roundToInt().coerceIn(72, 218)
@@ -117,7 +126,13 @@ object UnifiedGlassTokens {
                 accentCoral = Color.parseColor("#F05252"),
                 accentCoralDeep = Color.parseColor("#C81E1E"),
                 blurNorm = blurNorm
-            )
+            ).let { base ->
+                val rimA = (Color.alpha(base.topRimBright) * glowScale).roundToInt().coerceIn(25, 255)
+                base.copy(
+                    topRimBright = Color.argb(rimA, Color.red(base.topRimBright), Color.green(base.topRimBright), Color.blue(base.topRimBright)),
+                    accentCobalt = ecoAccent ?: base.accentCobalt
+                )
+            }
         } else {
             val topA = (opNorm * 235f + acrylicBoost).roundToInt().coerceIn(150, 250)
             val botA = (opNorm * 215f + acrylicBoost).roundToInt().coerceIn(135, 242)
@@ -146,7 +161,13 @@ object UnifiedGlassTokens {
                 accentCoral = Color.parseColor("#EF4444"),
                 accentCoralDeep = Color.parseColor("#B91C1C"),
                 blurNorm = blurNorm
-            )
+            ).let { base ->
+                val rimA = (Color.alpha(base.topRimBright) * glowScale).roundToInt().coerceIn(45, 255)
+                base.copy(
+                    topRimBright = Color.argb(rimA, Color.red(base.topRimBright), Color.green(base.topRimBright), Color.blue(base.topRimBright)),
+                    accentCobalt = ecoAccent ?: base.accentCobalt
+                )
+            }
         }
     }
 
@@ -160,6 +181,12 @@ object UnifiedGlassTokens {
 
     fun screenBackdrop(palette: Palette, ambientTint: Int? = null): Drawable =
         SilkAuroraBackdropDrawable(palette, ambientTint)
+
+    fun keypadSheetSurface(
+        palette: Palette,
+        density: Float,
+        topRadiusDp: Float = 28f
+    ): Drawable = KeypadSheetGlassDrawable(palette, density, topRadiusDp)
 
     fun glassCard(
         palette: Palette,
@@ -439,6 +466,72 @@ class LuminousPillDrawable(
         if (rect.isEmpty) return
         canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint)
         canvas.drawRoundRect(rect, radiusPx, radiusPx, rimPaint)
+    }
+
+    override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha }
+    override fun setColorFilter(colorFilter: ColorFilter?) { fillPaint.colorFilter = colorFilter }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+
+/**
+ * Translucent Smoked Liquid Glass Keypad Sheet with 28dp rounded top corners,
+ * subtle inner frost veil, and top specular rim highlight.
+ */
+class KeypadSheetGlassDrawable(
+    private val palette: UnifiedGlassTokens.Palette,
+    private val density: Float,
+    private val topRadiusDp: Float = 28f
+) : Drawable() {
+
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = (1.25f * density).coerceAtLeast(1.4f)
+    }
+    private val path = android.graphics.Path()
+    private val rect = RectF()
+    private val rPx = topRadiusDp * density
+    private val radii = floatArrayOf(rPx, rPx, rPx, rPx, 0f, 0f, 0f, 0f)
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        val inset = rimPaint.strokeWidth * 0.5f
+        rect.set(
+            bounds.left + inset,
+            bounds.top + inset,
+            bounds.right - inset,
+            bounds.bottom.toFloat()
+        )
+        path.reset()
+        path.addRoundRect(rect, radii, android.graphics.Path.Direction.CW)
+
+        val topCol = if (palette.isDark) Color.argb(228, 26, 35, 48) else Color.argb(242, 246, 250, 255)
+        val midCol = if (palette.isDark) Color.argb(238, 18, 25, 36) else Color.argb(246, 236, 243, 252)
+        val botCol = if (palette.isDark) Color.argb(248, 13, 19, 28) else Color.argb(252, 228, 237, 249)
+
+        fillPaint.shader = LinearGradient(
+            0f, rect.top, 0f, rect.bottom,
+            intArrayOf(topCol, midCol, botCol),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        rimPaint.shader = LinearGradient(
+            0f, rect.top, 0f, rect.top + 48f * density,
+            intArrayOf(
+                if (palette.isDark) Color.argb(145, 215, 242, 255) else Color.argb(235, 255, 255, 255),
+                Color.TRANSPARENT
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (rect.isEmpty) return
+        canvas.drawPath(path, fillPaint)
+        canvas.drawPath(path, rimPaint)
     }
 
     override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha }
