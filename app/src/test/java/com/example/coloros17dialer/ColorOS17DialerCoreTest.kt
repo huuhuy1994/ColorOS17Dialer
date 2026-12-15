@@ -1,6 +1,7 @@
 package com.example.coloros17dialer
 
 import com.example.coloros17dialer.core.data.CallLogGrouper
+import com.example.coloros17dialer.core.glass.EcosystemGlassBridge
 import com.example.coloros17dialer.core.model.CallerAssessment
 import com.example.coloros17dialer.core.model.CallerTrustLevel
 import com.example.coloros17dialer.core.model.RecentCallItem
@@ -202,5 +203,27 @@ class ColorOS17DialerCoreTest {
         assertEquals(AppIconStyle.EMERALD, AppIconStyle.fromId("emerald"))
         assertEquals(AppIconStyle.CRYSTAL, AppIconStyle.fromId("crystal"))
         assertEquals(3, AppIconStyle.entries.size)
+    }
+
+    @Test
+    fun parsesAndNormalizesEcosystemGlassBridgePayload() {
+        assertEquals(30200, InAppUpdateManager.parseVersionCodeFromTag("v3.2.0"))
+        val payload = """
+            {
+              "themeId": "smoked_slate",
+              "panelOpacityPct": 120,
+              "glassBlurRadius": 54,
+              "borderGlowPct": 85,
+              "accentHex": "#1ED396"
+            }
+        """.trimIndent()
+        val snap = EcosystemGlassBridge.parseSharedGlassJson(payload)
+        assertTrue(snap != null)
+        assertEquals(GlassThemeMode.SMOKED_SLATE, snap!!.themeMode)
+        assertEquals(95, snap.panelOpacityPct) // clamped to 20..95
+        assertEquals(54, snap.glassBlurRadius)
+        assertEquals(85, snap.borderGlowPct)
+        assertEquals("#1ED396", snap.accentHex)
+        assertTrue(EcosystemGlassBridge.parseSharedGlassJson("not-json") == null)
     }
 }
