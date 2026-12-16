@@ -7,11 +7,13 @@ import android.provider.CallLog
 import android.text.format.DateUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.example.coloros17dialer.R
 import com.example.coloros17dialer.core.model.CallerTrustLevel
@@ -31,9 +33,24 @@ class CallLogAdapter(
     private fun dp(v: Float) = (v * d).toInt()
 
     fun submitList(newItems: List<GroupedRecentCall>, newPalette: UnifiedGlassTokens.Palette = palette) {
+        val paletteChanged = newPalette != palette
         palette = newPalette
+        if (paletteChanged) {
+            items = newItems
+            notifyDataSetChanged()
+            return
+        }
+        val oldItems = items
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldItems.size
+            override fun getNewListSize(): Int = newItems.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                oldItems[oldPos].primary.id == newItems[newPos].primary.id
+            override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
+                oldItems[oldPos] == newItems[newPos]
+        }, false)
         items = newItems
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
     }
 
     class CallHolder(
@@ -44,7 +61,8 @@ class CallLogAdapter(
         val verifiedIcon: ImageView,
         val statusTv: TextView,
         val metaTv: TextView,
-        val callBtn: FrameLayout
+        val callBtn: FrameLayout,
+        var boundAccent: Int = 0
     ) : RecyclerView.ViewHolder(root)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CallHolder {
@@ -134,7 +152,10 @@ class CallLogAdapter(
             CallerTrustLevel.SCAM_BLOCKED -> R.drawable.ic_status_blocked
             CallerTrustLevel.NEUTRAL_UNKNOWN -> R.drawable.ic_phone_outline
         }
-        h.badgeBox.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 19f, tintColor = accent, tintStrength = 0.42f)
+        if (h.boundAccent != accent) {
+            h.boundAccent = accent
+            h.badgeBox.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 19f, tintColor = accent, tintStrength = 0.42f)
+        }
         h.badgeIcon.setImageResource(statusIconRes)
         h.badgeIcon.setColorFilter(Color.WHITE)
 
@@ -144,7 +165,7 @@ class CallLogAdapter(
 
         val showVerified = item.assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
             item.assessment.trustLevel == CallerTrustLevel.CONTACT
-        h.verifiedIcon.visibility = if (showVerified) android.view.View.VISIBLE else android.view.View.GONE
+        h.verifiedIcon.visibility = if (showVerified) View.VISIBLE else View.GONE
         h.verifiedIcon.setColorFilter(palette.accentEmerald)
 
         val statusLine = if (item.assessment.trustLevel == CallerTrustLevel.CONTACT) {
@@ -169,6 +190,8 @@ class CallLogAdapter(
         h.callBtn.setOnClickListener { onCallClick(item.number) }
     }
 
+    fun getItemAt(pos: Int): GroupedRecentCall? = items.getOrNull(pos)
+
     override fun getItemCount(): Int = items.size
 }
 
@@ -184,9 +207,25 @@ class ContactsAdapter(
     private fun dp(v: Float) = (v * d).toInt()
 
     fun submitList(newItems: List<ContactItem>, newPalette: UnifiedGlassTokens.Palette = palette) {
+        val paletteChanged = newPalette != palette
         palette = newPalette
+        if (paletteChanged) {
+            items = newItems
+            notifyDataSetChanged()
+            return
+        }
+        val oldItems = items
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldItems.size
+            override fun getNewListSize(): Int = newItems.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                oldItems[oldPos].id == newItems[newPos].id &&
+                    oldItems[oldPos].normalizedNumber == newItems[newPos].normalizedNumber
+            override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
+                oldItems[oldPos] == newItems[newPos]
+        }, false)
         items = newItems
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
     }
 
     class ContactHolder(
@@ -194,7 +233,8 @@ class ContactsAdapter(
         val avatarTv: TextView,
         val starIcon: ImageView,
         val nameTv: TextView,
-        val phoneTv: TextView
+        val phoneTv: TextView,
+        var boundAccent: Int = 0
     ) : RecyclerView.ViewHolder(root)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ContactHolder {
@@ -271,8 +311,11 @@ class ContactsAdapter(
         val c = items[position]
         val avatarAccent = if (c.isStarred) palette.accentAmber else palette.accentEmerald
         h.avatarTv.text = c.name.firstOrNull()?.uppercase() ?: "?"
-        h.avatarTv.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 19f, tintColor = avatarAccent, tintStrength = 0.42f)
-        h.starIcon.visibility = if (c.isStarred) android.view.View.VISIBLE else android.view.View.GONE
+        if (h.boundAccent != avatarAccent) {
+            h.boundAccent = avatarAccent
+            h.avatarTv.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 19f, tintColor = avatarAccent, tintStrength = 0.42f)
+        }
+        h.starIcon.visibility = if (c.isStarred) View.VISIBLE else View.GONE
         h.nameTv.text = c.name
         h.phoneTv.text = c.phoneNumber
 

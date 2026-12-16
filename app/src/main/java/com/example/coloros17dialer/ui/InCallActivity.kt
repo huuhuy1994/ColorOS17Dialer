@@ -1,9 +1,14 @@
 package com.example.coloros17dialer.ui
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
@@ -36,7 +41,9 @@ import com.example.coloros17dialer.R
 import com.example.coloros17dialer.core.data.TelecomRepository
 import com.example.coloros17dialer.core.model.CallerAssessment
 import com.example.coloros17dialer.core.model.CallerTrustLevel
+import com.example.coloros17dialer.core.poster.ContactPosterStore
 import com.example.coloros17dialer.core.sensor.SmartCallGestureEngine
+import com.example.coloros17dialer.core.util.VipFlashController
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.core.voice.CallerVoiceAnnouncer
 import com.example.coloros17dialer.service.CallSessionBus
@@ -46,6 +53,7 @@ import com.example.coloros17dialer.ui.glass.LiquidGlassBottomSheet
 import com.example.coloros17dialer.ui.glass.LiveAudioRibbonWaveView
 import com.example.coloros17dialer.ui.glass.ShieldMedallionView
 import com.example.coloros17dialer.ui.glass.UnifiedGlassTokens
+import java.util.concurrent.Executors
 
 class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGestureEngine.Callbacks {
 
@@ -53,6 +61,60 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     private lateinit var repo: TelecomRepository
     private lateinit var palette: UnifiedGlassTokens.Palette
     private lateinit var gestureEngine: SmartCallGestureEngine
+    private lateinit var vipFlash: VipFlashController
+
+    private var sensorManager: SensorManager? = null
+    private var parallaxTiltX = 0f
+    private var parallaxTiltY = 0f
+    private var driveCountdownSec = 0
+    private var lastLoadedPosterNorm = ""
+    private var lastLoadedContextNorm = ""
+    private var privacyRevealedForCall = false
+    private val bgContextExecutor = Executors.newSingleThreadExecutor()
+
+    private lateinit var secondaryCallBanner: LinearLayout
+    private lateinit var secondaryCallTitleTv: TextView
+    private lateinit var secondaryCallStateTv: TextView
+    private lateinit var btnMergeSecondary: TextView
+    private lateinit var preCallContextBox: LinearLayout
+    private lateinit var preCallContextTv: TextView
+    private lateinit var privacyUnlockBtn: LinearLayout
+
+    private lateinit var posterBgView: ImageView
+    private lateinit var posterVeilView: View
+    private lateinit var driveBannerBox: LinearLayout
+    private lateinit var driveBannerTv: TextView
+
+    private val driveAutoAnswerRunnable = object : Runnable {
+        override fun run() {
+            if (driveCountdownSec <= 0) {
+                driveBannerBox.visibility = View.GONE
+                CallSessionBus.answerCall()
+                return
+            }
+            driveBannerTv.text = "Chế độ Lái xe · Tự nghe sau ${driveCountdownSec}s (Chạm hủy)"
+            driveCountdownSec--
+            timerHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private val parallaxListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (!::posterBgView.isInitialized || !::medallionView.isInitialized) return
+            val targetX = (event.values[0] / 9.81f).coerceIn(-0.6f, 0.6f)
+            val targetY = ((event.values[1] - 5.5f) / 9.81f).coerceIn(-0.6f, 0.6f)
+            parallaxTiltX += (targetX - parallaxTiltX) * 0.14f
+            parallaxTiltY += (targetY - parallaxTiltY) * 0.14f
+            val d = resources.displayMetrics.density
+            if (posterBgView.visibility == View.VISIBLE) {
+                posterBgView.translationX = -parallaxTiltX * 18f * d
+                posterBgView.translationY = parallaxTiltY * 14f * d
+            }
+            medallionView.translationX = parallaxTiltX * 7f * d
+            medallionView.translationY = -parallaxTiltY * 5f * d
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
 
     private var proximityWakeLock: PowerManager.WakeLock? = null
     private var currentAssessment: CallerAssessment? = null
@@ -120,6 +182,8 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         repo = TelecomRepository(this)
         palette = UnifiedGlassTokens.buildPalette(this, prefs)
         gestureEngine = SmartCallGestureEngine(this, this)
+        vipFlash = VipFlashController(this)
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
 
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !palette.isDark
@@ -142,6 +206,17 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         super.onResume()
         CallSessionBus.isInCallUiVisible = true
         CallSessionBus.hideFloatingCapsule()
+        if (prefs.gyroParallaxEnabled) {
+            val acc = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            if (acc != null) {
+                sensorManager?.registerListener(parallaxListener, acc, SensorManager.SENSOR_DELAY_GAME)
+            }
+        }
+    }
+
+    override fun onPause() {
+        sensorManager?.unregisterListener(parallaxListener)
+        super.onPause()
     }
 
     override fun onStop() {
@@ -163,10 +238,13 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     override fun onDestroy() {
         CallSessionBus.isInCallUiVisible = false
         timerHandler.removeCallbacks(timerRunnable)
+        timerHandler.removeCallbacks(driveAutoAnswerRunnable)
+        if (::vipFlash.isInitialized) vipFlash.stop()
         if (::waveLeft.isInitialized) waveLeft.stopAnimating()
         if (::waveRight.isInitialized) waveRight.stopAnimating()
         if (::medallionView.isInitialized) medallionView.stopPulse()
         if (::liveRibbonWave.isInitialized) liveRibbonWave.stopAnimating()
+        bgContextExecutor.shutdownNow()
         gestureEngine.stop()
         CallSessionBus.removeListener(this)
         releaseProximityWakeLock()
@@ -389,7 +467,69 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         heroSection.addView(medallionView)
         heroSection.addView(titleRow)
         heroSection.addView(tvCallerSubtitle)
+        preCallContextBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 14f)
+            visibility = View.GONE
+        }
+        preCallContextBox.addView(vecIcon(R.drawable.ic_call_note, 13f, palette.textSecondary).apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6f)
+        })
+        preCallContextTv = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(palette.textSecondary)
+            maxLines = 2
+            gravity = Gravity.CENTER
+        }
+        preCallContextBox.addView(preCallContextTv)
+
+        privacyUnlockBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(14f), dp(7f), dp(14f), dp(7f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 15f, tintColor = palette.accentCobalt, tintStrength = 0.28f)
+            visibility = View.GONE
+            addView(vecIcon(R.drawable.ic_lock_privacy, 14f, Color.WHITE).apply {
+                (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6f)
+            })
+            addView(TextView(this@InCallActivity).apply {
+                text = "Mở khóa để xem người gọi"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.WHITE)
+            })
+            setOnClickListener {
+                vibrateOnce(14L)
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && km != null && km.isKeyguardLocked) {
+                    km.requestDismissKeyguard(this@InCallActivity, object : KeyguardManager.KeyguardDismissCallback() {
+                        override fun onDismissSucceeded() {
+                            privacyRevealedForCall = true
+                            val cur = CallSessionBus.activeCall
+                            onCallUpdated(cur, CallSessionBus.getStateOf(cur))
+                        }
+                    })
+                } else {
+                    privacyRevealedForCall = true
+                    val cur = CallSessionBus.activeCall
+                    onCallUpdated(cur, CallSessionBus.getStateOf(cur))
+                }
+            }
+        }
+
         heroSection.addView(trustPillBox)
+        heroSection.addView(preCallContextBox)
+        heroSection.addView(privacyUnlockBtn)
         heroSection.addView(liveRibbonWave)
 
         // Clean Sensor Hint Pill sitting neatly above the controls (Matches Sources 35 & 36!)
@@ -468,7 +608,44 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             }
         }
         UnifiedGlassTokens.attachSpringPress(btnQuickBlock)
-        incomingControlsHost.addView(btnQuickBlock)
+        val incomingFooterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10f) }
+        }
+        (btnQuickBlock.layoutParams as LinearLayout.LayoutParams).topMargin = 0
+
+        val btnQuickSms = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(10f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
+            addView(vecIcon(R.drawable.ic_sms_quick, 14f, palette.textPrimary).apply {
+                (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6f)
+            })
+            addView(TextView(this@InCallActivity).apply {
+                text = "Nhắn tin"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.textPrimary)
+            })
+            setOnClickListener {
+                vibrateOnce(16L)
+                showQuickRejectSmsSheet()
+            }
+        }
+        UnifiedGlassTokens.attachSpringPress(btnQuickSms)
+
+        incomingFooterRow.addView(btnQuickSms)
+        incomingFooterRow.addView(btnQuickBlock)
+        incomingControlsHost.addView(incomingFooterRow)
 
         // 3B. Active In-Call 3x2 Glass Grid + Inline 3x4 DTMF + Wide Centered Coral "Kết thúc" Pill
         activeControlsHost = LinearLayout(this).apply {
@@ -586,11 +763,131 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         activeControlsHost.addView(inlineDtmfContainer)
         activeControlsHost.addView(btnHangup)
 
+        // 1B. Multi-Call / Call Waiting Stacked Glass Banner (Visible when 2+ calls active)
+        secondaryCallBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), dp(8f), dp(10f), dp(8f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f, tintColor = palette.accentCobalt, tintStrength = 0.24f)
+            visibility = View.GONE
+        }
+        val secCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) }
+        }
+        secondaryCallTitleTv = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+            maxLines = 1
+        }
+        secondaryCallStateTv = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(palette.textSecondary)
+            maxLines = 1
+        }
+        secCol.addView(secondaryCallTitleTv)
+        secCol.addView(secondaryCallStateTv)
+
+        val btnSwapSec = TextView(this).apply {
+            text = "Chuyển"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.accentEmerald)
+            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 12f, tintColor = palette.accentEmerald, tintStrength = 0.20f)
+            setOnClickListener {
+                vibrateOnce(14L)
+                CallSessionBus.swapCalls()
+            }
+        }
+        btnMergeSecondary = TextView(this).apply {
+            text = "Gộp"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.accentCobalt)
+            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 12f, tintColor = palette.accentCobalt, tintStrength = 0.20f)
+            setOnClickListener {
+                vibrateOnce(16L)
+                if (!CallSessionBus.mergeConference()) {
+                    Toast.makeText(this@InCallActivity, "Nhà mạng chưa hỗ trợ gộp nhánh này.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        val btnEndSec = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(30f), dp(30f))
+            background = UnifiedGlassTokens.luminousActionButton(palette.accentCoral, palette.accentCoralDeep, d, radiusDp = 15f)
+            addView(vecIcon(R.drawable.ic_phone_end, 14f, Color.WHITE), FrameLayout.LayoutParams(dp(14f), dp(14f), Gravity.CENTER))
+            setOnClickListener {
+                vibrateOnce(18L)
+                CallSessionBus.declineOrDisconnect(CallSessionBus.getSecondaryCall())
+            }
+        }
+        secondaryCallBanner.addView(secCol)
+        secondaryCallBanner.addView(btnSwapSec)
+        secondaryCallBanner.addView(btnMergeSecondary)
+        secondaryCallBanner.addView(btnEndSec)
+
         shellCol.addView(topHeaderBar)
+        shellCol.addView(secondaryCallBanner)
         shellCol.addView(heroSection)
+        driveBannerBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14f), dp(7f), dp(14f), dp(7f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f, tintColor = palette.accentCobalt, tintStrength = 0.34f)
+            visibility = View.GONE
+            setOnClickListener {
+                timerHandler.removeCallbacks(driveAutoAnswerRunnable)
+                visibility = View.GONE
+                Toast.makeText(this@InCallActivity, "Đã hủy tự động nghe máy", Toast.LENGTH_SHORT).show()
+            }
+        }
+        driveBannerBox.addView(vecIcon(R.drawable.ic_drive_car, 14f, Color.WHITE).apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6f)
+        })
+        driveBannerTv = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        }
+        driveBannerBox.addView(driveBannerTv)
+
+        shellCol.addView(driveBannerBox)
         shellCol.addView(sensorHintBox)
         shellCol.addView(incomingControlsHost)
         shellCol.addView(activeControlsHost)
+        posterBgView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleX = 1.08f
+            scaleY = 1.08f
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        posterVeilView = View(this).apply {
+            setBackgroundColor(Color.argb(if (palette.isDark) 152 else 118, 10, 18, 26))
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        rootFrame.addView(posterBgView)
+        rootFrame.addView(posterVeilView)
         rootFrame.addView(shellCol)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
@@ -752,6 +1049,8 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 waveRight.stopAnimating()
                 medallionView.stopPulse()
                 liveRibbonWave.stopAnimating()
+                timerHandler.removeCallbacks(driveAutoAnswerRunnable)
+                vipFlash.stop()
                 gestureEngine.stop()
                 finish()
                 return@runOnUiThread
@@ -761,6 +1060,62 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 it.normalizedNumber.isNotEmpty() && rawNumber.contains(it.normalizedNumber.takeLast(6))
             } ?: repo.evaluateNumber(rawNumber)
             currentAssessment = assessment
+
+            // Refresh Secondary / Call Waiting Banner when 2+ calls are active
+            val secCall = CallSessionBus.getSecondaryCall()
+            if (secCall != null) {
+                val secRaw = secCall.details?.handle?.schemeSpecificPart ?: ""
+                val secName = repo.findContactNameByNumber(secRaw) ?: secRaw.ifBlank { "Cuộc gọi nhánh 2" }
+                val secSt = CallSessionBus.getStateOf(secCall)
+                secondaryCallTitleTv.text = secName
+                secondaryCallStateTv.text = when (secSt) {
+                    Call.STATE_RINGING -> "Cuộc gọi chờ đang đổ chuông"
+                    Call.STATE_HOLDING -> "Đang giữ máy"
+                    else -> "Đang hoạt động"
+                }
+                btnMergeSecondary.visibility = if (CallSessionBus.canMergeConference()) View.VISIBLE else View.GONE
+                secondaryCallBanner.visibility = View.VISIBLE
+            } else {
+                secondaryCallBanner.visibility = View.GONE
+            }
+
+            // Check Lock-Screen Privacy Mask (hide identity on locked screen until unlocked!)
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            val maskPrivateIdentity = prefs.lockScreenPrivacyMask &&
+                !privacyRevealedForCall &&
+                state == Call.STATE_RINGING &&
+                (km?.isKeyguardLocked == true)
+
+            // Load Pre-Call Context Card asynchronously (Call Note + Last Contact History)
+            if (maskPrivateIdentity) {
+                preCallContextBox.visibility = View.GONE
+            } else if (assessment.normalizedNumber.isNotEmpty() && assessment.normalizedNumber != lastLoadedContextNorm) {
+                lastLoadedContextNorm = assessment.normalizedNumber
+                val targetNum = rawNumber
+                bgContextExecutor.execute {
+                    val summary = repo.buildPreCallContextSummary(targetNum)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && !maskPrivateIdentity && !summary.isNullOrBlank()) {
+                            preCallContextTv.text = summary
+                            preCallContextBox.visibility = View.VISIBLE
+                        }
+                    }
+                }
+            }
+
+            // Load per-contact full-screen Liquid Glass Contact Poster if configured
+            if (assessment.normalizedNumber.isNotEmpty() && assessment.normalizedNumber != lastLoadedPosterNorm) {
+                lastLoadedPosterNorm = assessment.normalizedNumber
+                val bmp = ContactPosterStore.loadPosterBitmap(this, assessment.normalizedNumber)
+                if (bmp != null) {
+                    posterBgView.setImageBitmap(bmp)
+                    posterBgView.visibility = View.VISIBLE
+                    posterVeilView.visibility = View.VISIBLE
+                } else {
+                    posterBgView.visibility = View.GONE
+                    posterVeilView.visibility = View.GONE
+                }
+            }
 
             val d = resources.displayMetrics.density
             val accent = UnifiedGlassTokens.trustAccentColor(assessment.trustLevel, palette)
@@ -803,7 +1158,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 titleBadgeIcon.visibility = View.VISIBLE
                 titleBadgeIcon.setImageResource(R.drawable.ic_status_warning)
                 titleBadgeIcon.setColorFilter(accent)
-                trustPillTv.text = "NGHI NGỜ LÀM PHIỀN"
+                trustPillTv.text = "NGHI NGỜ · RỦI RO ${assessment.riskScore}/100"
                 trustPillIcon.setImageResource(R.drawable.ic_status_warning)
             } else if (assessment.trustLevel == CallerTrustLevel.SCAM_BLOCKED) {
                 tvCallerTitle.text = assessment.displayNumber
@@ -811,7 +1166,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 titleBadgeIcon.visibility = View.VISIBLE
                 titleBadgeIcon.setImageResource(R.drawable.ic_status_blocked)
                 titleBadgeIcon.setColorFilter(accent)
-                trustPillTv.text = "CẢNH BÁO LỪA ĐẢO / SPAM"
+                trustPillTv.text = "LỪA ĐẢO / SPAM · RỦI RO ${assessment.riskScore}/100"
                 trustPillIcon.setImageResource(R.drawable.ic_status_blocked)
             } else {
                 tvCallerTitle.text = assessment.displayNumber
@@ -823,6 +1178,19 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             trustPillTv.setTextColor(accent)
             trustPillIcon.setColorFilter(accent)
             trustPillBox.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 14f, tintColor = accent, tintStrength = 0.24f)
+
+            if (maskPrivateIdentity) {
+                posterBgView.visibility = View.GONE
+                posterVeilView.visibility = View.GONE
+                tvCallerTitle.text = "Cuộc gọi đến"
+                tvCallerSubtitle.text = "Chế độ Riêng tư Màn hình khóa"
+                titleBadgeIcon.visibility = View.GONE
+                trustPillTv.text = "ĐÃ ẨN THÔNG TIN"
+                trustPillIcon.setImageResource(R.drawable.ic_lock_privacy)
+                privacyUnlockBtn.visibility = View.VISIBLE
+            } else {
+                privacyUnlockBtn.visibility = View.GONE
+            }
 
             val targetMode = if (state == Call.STATE_RINGING) 1 else 2
             val modeChanged = (targetMode != lastUiMode)
@@ -861,6 +1229,29 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     "Lật úp tắt tiếng  ·  Cảnh báo số nghi vấn"
                 }
 
+                // Smart VIP LED Flash (ONLY for Contact / Verified calls in Silent/Vibrate mode)
+                if (prefs.vipFlashOnSilent &&
+                    (assessment.trustLevel == CallerTrustLevel.CONTACT ||
+                        assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY)
+                ) {
+                    vipFlash.startIfSilentMode()
+                } else {
+                    vipFlash.stop()
+                }
+
+                // Hands-Free Drive Mode: 4s auto-answer for Contacts when Bluetooth/Headset connected
+                timerHandler.removeCallbacks(driveAutoAnswerRunnable)
+                val btConnected = CallerVoiceAnnouncer.isHeadsetOrBluetoothConnected(this)
+                if (prefs.handsFreeDriveMode && btConnected &&
+                    assessment.trustLevel == CallerTrustLevel.CONTACT
+                ) {
+                    driveCountdownSec = 4
+                    driveBannerBox.visibility = View.VISIBLE
+                    timerHandler.post(driveAutoAnswerRunnable)
+                } else {
+                    driveBannerBox.visibility = View.GONE
+                }
+
                 gestureEngine.startForIncomingCall(
                     SmartCallGestureEngine.Config(
                         flipToSilence = prefs.gestureFlipToSilence,
@@ -872,6 +1263,11 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     )
                 )
             } else {
+                // Stop VIP Flash & Drive countdown as soon as call connects
+                vipFlash.stop()
+                timerHandler.removeCallbacks(driveAutoAnswerRunnable)
+                driveBannerBox.visibility = View.GONE
+
                 // Smooth 120Hz Liquid Morphing Transition into Active Call Mode!
                 if (modeChanged) {
                     incomingControlsHost.visibility = View.GONE
@@ -926,6 +1322,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     @SuppressLint("MissingPermission")
     override fun onFlipToSilence() {
         CallerVoiceAnnouncer.stop()
+        vipFlash.stop()
         runOnUiThread {
             vibrateOnce(18L)
             try {
@@ -1001,5 +1398,60 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             }
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    private fun showQuickRejectSmsSheet() {
+        val quickReplies = listOf(
+            "Tôi đang lái xe, sẽ gọi lại cho bạn sau nhé.",
+            "Tôi đang bận họp, vui lòng nhắn tin hoặc Zalo giúp tôi.",
+            "Nhờ bạn gửi hàng tại lễ tân / bảo vệ giúp mình nhé."
+        )
+        val actions = quickReplies.map { msg ->
+            LiquidGlassBottomSheet.ActionRow(
+                iconRes = R.drawable.ic_sms_quick,
+                title = msg,
+                accentColor = palette.accentCobalt
+            ) {
+                rejectIncomingWithSms(msg)
+            }
+        } + listOf(
+            LiquidGlassBottomSheet.ActionRow(
+                iconRes = R.drawable.ic_plus,
+                title = "Soạn tin nhắn riêng...",
+                accentColor = palette.accentEmerald
+            ) {
+                LiquidGlassBottomSheet.showTextInput(
+                    context = this,
+                    palette = palette,
+                    title = "Từ chối kèm tin nhắn",
+                    subtitle = "Gửi SMS nhanh tới ${currentAssessment?.displayNumber ?: rawNumber} và từ chối cuộc gọi",
+                    hint = "Nhập lời nhắn của bạn...",
+                    confirmLabel = "Gửi & Từ chối"
+                ) { custom ->
+                    if (custom.isNotBlank()) rejectIncomingWithSms(custom.trim())
+                }
+            }
+        )
+        LiquidGlassBottomSheet.showActions(
+            context = this,
+            palette = palette,
+            title = "Từ chối kèm tin nhắn nhanh",
+            subtitle = "Chọn 1 mẫu để tự động từ chối cuộc gọi và gửi SMS ngay",
+            actions = actions
+        )
+    }
+
+    private fun rejectIncomingWithSms(message: String) {
+        vipFlash.stop()
+        timerHandler.removeCallbacks(driveAutoAnswerRunnable)
+        CallSessionBus.rejectWithSmsMessage(message)
+        if (rawNumber.isNotEmpty()) {
+            try {
+                @Suppress("DEPRECATION")
+                SmsManager.getDefault().sendTextMessage(rawNumber, null, message, null, null)
+            } catch (_: Throwable) {
+            }
+        }
+        Toast.makeText(this, "Đã từ chối & gửi tin nhắn nhanh", Toast.LENGTH_SHORT).show()
     }
 }

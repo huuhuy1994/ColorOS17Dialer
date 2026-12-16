@@ -18,10 +18,12 @@ object CallSessionBus {
     }
 
     var inCallService: LiquidInCallService? = null
+    val allCalls = CopyOnWriteArrayList<Call>()
     var activeCall: Call? = null
     var lastScreenedAssessment: CallerAssessment? = null
     var callConnectedAtMs: Long = 0L
     var isInCallUiVisible: Boolean = false
+    var pendingAutoRedialNumber: String? = null
 
     private val listeners = CopyOnWriteArrayList<Listener>()
 
@@ -31,6 +33,23 @@ object CallSessionBus {
 
     fun removeListener(l: Listener) {
         listeners.remove(l)
+    }
+
+    fun getStateOf(c: Call?): Int {
+        if (c == null) return Call.STATE_DISCONNECTED
+        @Suppress("DEPRECATION")
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) c.details.state else c.state
+    }
+
+    fun getSecondaryCall(): Call? {
+        val primary = activeCall
+        return allCalls.firstOrNull { it != primary && getStateOf(it) != Call.STATE_DISCONNECTED }
+    }
+
+    fun canMergeConference(): Boolean {
+        val primary = activeCall ?: return false
+        val secondary = getSecondaryCall() ?: return false
+        return primary.conferenceableCalls.contains(secondary) || secondary.conferenceableCalls.contains(primary)
     }
 
     fun notifyUpdated(call: Call?, state: Int) {
@@ -49,18 +68,65 @@ object CallSessionBus {
         inCallService?.hideFloatingCapsule()
     }
 
-    fun answerCall() {
-        CallerVoiceAnnouncer.stop()
-        activeCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
+    fun hideHeadsUpBanner() {
+        inCallService?.hideHeadsUpBanner()
     }
 
-    fun declineOrDisconnect() {
+    fun answerCall(target: Call? = activeCall) {
         CallerVoiceAnnouncer.stop()
-        val c = activeCall ?: return
-        @Suppress("DEPRECATION")
-        val state = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) c.details.state else c.state
+        hideHeadsUpBanner()
+        target?.answer(VideoProfile.STATE_AUDIO_ONLY)
+    }
+
+    fun declineOrDisconnect(target: Call? = activeCall) {
+        CallerVoiceAnnouncer.stop()
+        hideHeadsUpBanner()
+        val c = target ?: return
+        val state = getStateOf(c)
         if (state == Call.STATE_RINGING) {
             c.reject(false, null)
+        } else {
+            c.disconnect()
+        }
+    }
+
+    fun swapCalls() {
+        val primary = activeCall ?: return
+        val secondary = getSecondaryCall() ?: return
+        val secState = getStateOf(secondary)
+        try {
+            if (secState == Call.STATE_RINGING) {
+                primary.hold()
+                secondary.answer(VideoProfile.STATE_AUDIO_ONLY)
+            } else if (secState == Call.STATE_HOLDING) {
+                secondary.unhold()
+            } else {
+                primary.hold()
+            }
+            activeCall = secondary
+            notifyUpdated(secondary, getStateOf(secondary))
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun mergeConference(): Boolean {
+        val primary = activeCall ?: return false
+        val secondary = getSecondaryCall() ?: return false
+        return try {
+            primary.conference(secondary)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun rejectWithSmsMessage(message: String) {
+        CallerVoiceAnnouncer.stop()
+        hideHeadsUpBanner()
+        val c = activeCall ?: return
+        val state = getStateOf(c)
+        if (state == Call.STATE_RINGING) {
+            c.reject(true, message)
         } else {
             c.disconnect()
         }

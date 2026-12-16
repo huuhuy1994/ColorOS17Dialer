@@ -16,20 +16,21 @@ import androidx.dynamicanimation.animation.SpringForce
 /**
  * 120Hz Liquid Morphing Bottom Navigation Capsule.
  * A single luminous Liquid Glass active pill glides smoothly between tabs using Spring Physics
- * (stiffness 260, damping 0.80) instead of snapping abruptly!
+ * (stiffness 260, damping 0.80) and smoothly adapts its geometry as the dock expands/centers.
  */
 class FloatingGlassDockView(
     context: Context,
     private val palette: UnifiedGlassTokens.Palette,
     tabs: List<Pair<Int, String>>,
     initialTab: Int = 0,
+    private val onTabReselected: ((Int) -> Unit)? = null,
     private val onTabSelected: (Int) -> Unit
 ) : FrameLayout(context) {
 
     private val d = resources.displayMetrics.density
     private val tabCount = tabs.size.coerceAtLeast(1)
     private var selectedIndex = initialTab.coerceIn(0, tabCount - 1)
-    private var indicatorPos = selectedIndex.toFloat() // smoothly springs 0f..(tabCount-1)
+    private var indicatorPos = selectedIndex.toFloat()
     private var glideAnim: SpringAnimation? = null
 
     private val indicatorDrawable = UnifiedGlassTokens.glassCard(
@@ -66,6 +67,8 @@ class FloatingGlassDockView(
                     if (selectedIndex != idx) {
                         selectTab(idx, animate = true)
                         onTabSelected(idx)
+                    } else {
+                        onTabReselected?.invoke(idx)
                     }
                 }
             }

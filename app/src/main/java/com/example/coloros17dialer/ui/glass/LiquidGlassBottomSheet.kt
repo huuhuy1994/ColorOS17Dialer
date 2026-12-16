@@ -235,6 +235,7 @@ object LiquidGlassBottomSheet {
         btnRow.addView(btnOk)
         sheet.addView(btnRow)
 
+        @Suppress("DEPRECATION")
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         showSheetDialog(context, dialog, sheet, d)
     }

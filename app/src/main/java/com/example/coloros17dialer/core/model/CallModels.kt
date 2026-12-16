@@ -51,7 +51,8 @@ data class CallerAssessment(
     val carrierName: String,
     val shouldDisallow: Boolean,
     val shouldSilence: Boolean,
-    val reportCount: Int = 0
+    val reportCount: Int = 0,
+    val riskScore: Int = 0
 )
 
 data class ContactItem(

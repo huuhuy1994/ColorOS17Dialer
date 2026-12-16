@@ -8,7 +8,11 @@ import com.example.coloros17dialer.core.model.ShieldProfile
 import com.example.coloros17dialer.core.model.SpeedDialEntry
 import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
 import org.json.JSONArray
+import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 class DialerPrefs(context: Context) {
 
@@ -116,6 +120,217 @@ class DialerPrefs(context: Context) {
         set(v) = prefs.edit().putBoolean("announce_headset_only", v).apply()
 
     // --- v2.3 NEW: Community GitHub Spam DB & Android System Blocklist Sync ---
+    // --- v5.0 NEW: Lock-Screen Privacy, Heads-Up Banner, Auto-Redial, Key Audio & Haptics, VIP Whitelist & Audit Log ---
+    var lockScreenPrivacyMask: Boolean
+        get() = prefs.getBoolean("v5_lock_privacy_mask", false)
+        set(v) = prefs.edit().putBoolean("v5_lock_privacy_mask", v).apply()
+
+    var headsUpIncomingBannerEnabled: Boolean
+        get() = prefs.getBoolean("v5_heads_up_banner", true)
+        set(v) = prefs.edit().putBoolean("v5_heads_up_banner", v).apply()
+
+    var autoRedialEnabled: Boolean
+        get() = prefs.getBoolean("v5_auto_redial", true)
+        set(v) = prefs.edit().putBoolean("v5_auto_redial", v).apply()
+
+    var keyAudioModeId: String
+        get() = prefs.getString("v5_key_audio_mode", "glass_drop") ?: "glass_drop"
+        set(v) = prefs.edit().putString("v5_key_audio_mode", v).apply()
+
+    var hapticStrengthPct: Int
+        get() = prefs.getInt("v5_haptic_strength_pct", 65).coerceIn(0, 100)
+        set(v) = prefs.edit().putInt("v5_haptic_strength_pct", v.coerceIn(0, 100)).apply()
+
+    fun getVipWhitelist(): Set<String> =
+        prefs.getStringSet("v5_vip_whitelist", emptySet())?.toSet() ?: emptySet()
+
+    fun isVipNumber(normalized: String): Boolean =
+        normalized.isNotBlank() && getVipWhitelist().contains(normalized)
+
+    fun addVipNumber(normalized: String) {
+        if (normalized.isBlank()) return
+        val next = getVipWhitelist().toMutableSet().apply { add(normalized) }
+        prefs.edit().putStringSet("v5_vip_whitelist", next).apply()
+        removeBlockedNumber(normalized)
+    }
+
+    fun removeVipNumber(normalized: String) {
+        if (normalized.isBlank()) return
+        val next = getVipWhitelist().toMutableSet().apply { remove(normalized) }
+        prefs.edit().putStringSet("v5_vip_whitelist", next).apply()
+    }
+
+    data class ShieldAuditEntry(
+        val normalizedNumber: String,
+        val displayNumber: String,
+        val timestampMs: Long,
+        val riskScore: Int,
+        val actionTaken: String,
+        val categoryLabel: String,
+        val reasonsSummary: String
+    )
+
+    fun recordShieldAudit(entry: ShieldAuditEntry) {
+        try {
+            val arr = JSONArray(prefs.getString("v5_shield_audit_json", "[]") ?: "[]")
+            val next = JSONArray()
+            next.put(JSONObject().apply {
+                put("num", entry.normalizedNumber)
+                put("disp", entry.displayNumber)
+                put("ts", entry.timestampMs)
+                put("risk", entry.riskScore)
+                put("act", entry.actionTaken)
+                put("cat", entry.categoryLabel)
+                put("why", entry.reasonsSummary)
+            })
+            val limit = minOf(arr.length(), 49)
+            for (i in 0 until limit) next.put(arr.getJSONObject(i))
+            prefs.edit().putString("v5_shield_audit_json", next.toString()).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun getShieldAuditLog(): List<ShieldAuditEntry> {
+        val out = ArrayList<ShieldAuditEntry>()
+        try {
+            val arr = JSONArray(prefs.getString("v5_shield_audit_json", "[]") ?: "[]")
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(
+                    ShieldAuditEntry(
+                        normalizedNumber = o.optString("num", ""),
+                        displayNumber = o.optString("disp", ""),
+                        timestampMs = o.optLong("ts", 0L),
+                        riskScore = o.optInt("risk", 0),
+                        actionTaken = o.optString("act", "Đã chặn"),
+                        categoryLabel = o.optString("cat", "Spam"),
+                        reasonsSummary = o.optString("why", "")
+                    )
+                )
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    fun getAllCallNotes(): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        try {
+            val root = JSONObject(prefs.getString("call_notes_json", "{}") ?: "{}")
+            val it = root.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                val v = root.optString(k, "")
+                if (v.isNotBlank()) out[k] = v
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    fun getAllUserTagLabels(): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        try {
+            val root = JSONObject(prefs.getString("user_tags_json", "{}") ?: "{}")
+            val it = root.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                val obj = root.optJSONObject(k) ?: continue
+                val lbl = obj.optString("label", "")
+                if (lbl.isNotBlank()) out[k] = lbl
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    // --- v4.0 NEW: Swipe Actions, Smart Dual-SIM, Contact Poster Gyro, VIP Flash & Drive Mode ---
+    var swipeActionsEnabled: Boolean
+        get() = prefs.getBoolean("v4_swipe_actions", true)
+        set(v) = prefs.edit().putBoolean("v4_swipe_actions", v).apply()
+
+    var smartDualSimMemory: Boolean
+        get() = prefs.getBoolean("v4_smart_dual_sim", true)
+        set(v) = prefs.edit().putBoolean("v4_smart_dual_sim", v).apply()
+
+    var gyroParallaxEnabled: Boolean
+        get() = prefs.getBoolean("v4_gyro_parallax", true)
+        set(v) = prefs.edit().putBoolean("v4_gyro_parallax", v).apply()
+
+    var vipFlashOnSilent: Boolean
+        get() = prefs.getBoolean("v4_vip_flash_silent", false)
+        set(v) = prefs.edit().putBoolean("v4_vip_flash_silent", v).apply()
+
+    var handsFreeDriveMode: Boolean
+        get() = prefs.getBoolean("v4_hands_free_drive", false)
+        set(v) = prefs.edit().putBoolean("v4_hands_free_drive", v).apply()
+
+    fun saveContactSimSlot(normalizedNumber: String, slotIndex: Int) {
+        if (normalizedNumber.isBlank()) return
+        val root = JSONObject(prefs.getString("contact_sim_map_json", "{}") ?: "{}")
+        root.put(normalizedNumber, slotIndex.coerceIn(0, 1))
+        prefs.edit().putString("contact_sim_map_json", root.toString()).apply()
+    }
+
+    fun getContactSimSlot(normalizedNumber: String): Int? {
+        if (normalizedNumber.isBlank()) return null
+        return try {
+            val root = JSONObject(prefs.getString("contact_sim_map_json", "{}") ?: "{}")
+            if (root.has(normalizedNumber)) root.getInt(normalizedNumber).coerceIn(0, 1) else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    data class DailyShieldStat(val dayLabel: String, val blockedCount: Int)
+
+    fun recordDailyBlockedEvent() {
+        try {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val key = fmt.format(Calendar.getInstance().time)
+            val root = JSONObject(prefs.getString("weekly_shield_stats_json", "{}") ?: "{}")
+            root.put(key, root.optInt(key, 0) + 1)
+            // Prune entries older than 14 days
+            val cal = Calendar.getInstance()
+            val validKeys = (0..13).map { delta ->
+                val c = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -delta) }
+                fmt.format(c.time)
+            }.toSet()
+            val keys = root.keys().asSequence().toList()
+            for (k in keys) {
+                if (k !in validKeys) root.remove(k)
+            }
+            prefs.edit().putString("weekly_shield_stats_json", root.toString()).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun getLast7DaysStats(): List<DailyShieldStat> {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val root = try {
+            JSONObject(prefs.getString("weekly_shield_stats_json", "{}") ?: "{}")
+        } catch (_: Throwable) {
+            JSONObject()
+        }
+        val cal = Calendar.getInstance()
+        val out = ArrayList<DailyShieldStat>(7)
+        for (i in 6 downTo 0) {
+            val c = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -i) }
+            val key = fmt.format(c.time)
+            val dow = when (c.get(Calendar.DAY_OF_WEEK)) {
+                Calendar.MONDAY -> "T2"
+                Calendar.TUESDAY -> "T3"
+                Calendar.WEDNESDAY -> "T4"
+                Calendar.THURSDAY -> "T5"
+                Calendar.FRIDAY -> "T6"
+                Calendar.SATURDAY -> "T7"
+                else -> "CN"
+            }
+            out.add(DailyShieldStat(dayLabel = dow, blockedCount = root.optInt(key, 0)))
+        }
+        return out
+    }
+
     // --- v3.2 NEW: Daily Spam DB Auto-Sync & Ecosystem Glass Sync with Keyboard ---
     var autoDailySpamSync: Boolean
         get() = prefs.getBoolean("auto_daily_spam_sync", true)
@@ -360,7 +575,19 @@ class DialerPrefs(context: Context) {
     fun exportBackupJson(): String {
         val out = JSONObject()
         out.put("app", "ColorOS17Dialer")
-        out.put("version", 3)
+        out.put("version", 5)
+        out.put("v5_lock_privacy_mask", lockScreenPrivacyMask)
+        out.put("v5_heads_up_banner", headsUpIncomingBannerEnabled)
+        out.put("v5_auto_redial", autoRedialEnabled)
+        out.put("v5_key_audio_mode", keyAudioModeId)
+        out.put("v5_haptic_strength_pct", hapticStrengthPct)
+        out.put("v5_vip_whitelist", JSONArray(getVipWhitelist().toList()))
+        out.put("v4_swipe_actions", swipeActionsEnabled)
+        out.put("v4_smart_dual_sim", smartDualSimMemory)
+        out.put("v4_gyro_parallax", gyroParallaxEnabled)
+        out.put("v4_vip_flash_silent", vipFlashOnSilent)
+        out.put("v4_hands_free_drive", handsFreeDriveMode)
+        out.put("contact_sim_map", JSONObject(prefs.getString("contact_sim_map_json", "{}") ?: "{}"))
         out.put("auto_sync_system_blocked", autoSyncSystemBlocked)
         out.put("community_spam_db_url", communitySpamDbUrl)
         out.put("shield_enabled", shieldEnabled)
@@ -436,6 +663,24 @@ class DialerPrefs(context: Context) {
             }
             root.optJSONObject("call_notes")?.let {
                 prefs.edit().putString("call_notes_json", it.toString()).apply()
+            }
+            lockScreenPrivacyMask = root.optBoolean("v5_lock_privacy_mask", false)
+            headsUpIncomingBannerEnabled = root.optBoolean("v5_heads_up_banner", true)
+            autoRedialEnabled = root.optBoolean("v5_auto_redial", true)
+            keyAudioModeId = root.optString("v5_key_audio_mode", "glass_drop")
+            hapticStrengthPct = root.optInt("v5_haptic_strength_pct", 65)
+            root.optJSONArray("v5_vip_whitelist")?.let { arr ->
+                val vips = mutableSetOf<String>()
+                for (i in 0 until arr.length()) vips.add(arr.optString(i, ""))
+                prefs.edit().putStringSet("v5_vip_whitelist", vips.filter { it.isNotBlank() }.toSet()).apply()
+            }
+            swipeActionsEnabled = root.optBoolean("v4_swipe_actions", true)
+            smartDualSimMemory = root.optBoolean("v4_smart_dual_sim", true)
+            gyroParallaxEnabled = root.optBoolean("v4_gyro_parallax", true)
+            vipFlashOnSilent = root.optBoolean("v4_vip_flash_silent", false)
+            handsFreeDriveMode = root.optBoolean("v4_hands_free_drive", false)
+            root.optJSONObject("contact_sim_map")?.let {
+                prefs.edit().putString("contact_sim_map_json", it.toString()).apply()
             }
             root.optJSONObject("speed_dials")?.let {
                 prefs.edit().putString("speed_dial_json", it.toString()).apply()

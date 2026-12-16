@@ -1,6 +1,5 @@
 package com.example.coloros17dialer.core.glass
 
-import android.graphics.Color
 import com.example.coloros17dialer.core.model.GlassThemeMode
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import org.json.JSONObject
@@ -67,14 +66,9 @@ object EcosystemGlassBridge {
         }
     }
 
-    fun isValidHexColor(hex: String): Boolean {
-        return try {
-            Color.parseColor(hex)
-            true
-        } catch (_: Throwable) {
-            false
-        }
-    }
+    private val hexColorRegex = Regex("""^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$""")
+
+    fun isValidHexColor(hex: String): Boolean = hexColorRegex.matches(hex.trim())
 
     fun applyToPrefs(prefs: DialerPrefs, snapshot: GlassSyncSnapshot) {
         prefs.glassThemeMode = snapshot.themeMode

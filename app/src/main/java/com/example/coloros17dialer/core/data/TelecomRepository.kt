@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.CallLog
 import android.provider.ContactsContract
+import android.text.format.DateUtils
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
@@ -19,6 +20,7 @@ import com.example.coloros17dialer.core.spam.CommunitySpamDbManager
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
+import java.util.Calendar
 
 class TelecomRepository(private val context: Context) {
 
@@ -38,10 +40,25 @@ class TelecomRepository(private val context: Context) {
         }
     }
 
+    fun resolveSmartSimSlot(rawNumber: String, explicitSlot: Int? = null): Int {
+        val norm = VietnamesePhoneClassifier.normalizeNumber(rawNumber)
+        if (explicitSlot != null) {
+            if (prefs.smartDualSimMemory && norm.isNotEmpty()) {
+                prefs.saveContactSimSlot(norm, explicitSlot)
+            }
+            return explicitSlot
+        }
+        if (prefs.smartDualSimMemory && norm.isNotEmpty()) {
+            prefs.getContactSimSlot(norm)?.let { return it }
+        }
+        return prefs.preferredSimSlot
+    }
+
     @SuppressLint("MissingPermission")
-    fun placeCall(rawNumber: String, simSlotIndex: Int = prefs.preferredSimSlot): Boolean {
+    fun placeCall(rawNumber: String, simSlotIndex: Int? = null): Boolean {
         val clean = rawNumber.trim()
         if (clean.isEmpty()) return false
+        val resolvedSlot = resolveSmartSimSlot(clean, simSlotIndex)
         val uri = Uri.fromParts("tel", clean, null)
         return try {
             val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
@@ -49,7 +66,7 @@ class TelecomRepository(private val context: Context) {
             if (tm != null && hasPermission(Manifest.permission.CALL_PHONE)) {
                 val extras = Bundle()
                 if (accounts.isNotEmpty()) {
-                    val chosen = accounts[simSlotIndex.coerceIn(0, accounts.lastIndex)]
+                    val chosen = accounts[resolvedSlot.coerceIn(0, accounts.lastIndex)]
                     extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, chosen)
                 }
                 tm.placeCall(uri, extras)
@@ -156,6 +173,8 @@ class TelecomRepository(private val context: Context) {
             isSavedContact = contactName != null,
             contactName = contactName,
             isEmergencyRepeatCall = isRepeatEmergency,
+            vipWhitelistNumbers = prefs.getVipWhitelist(),
+            hourOfDay24 = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
             verifiedUtilityIdEnabled = prefs.verifiedUtilityIdEnabled,
             communityDb = CommunitySpamDbManager.getActiveDb(context)
         )
@@ -216,6 +235,7 @@ class TelecomRepository(private val context: Context) {
                             userTagTrust = userTag?.trustLevel,
                             isSavedContact = cachedName != null,
                             contactName = cachedName,
+                            vipWhitelistNumbers = prefs.getVipWhitelist(),
                             verifiedUtilityIdEnabled = prefs.verifiedUtilityIdEnabled,
                             communityDb = CommunitySpamDbManager.getActiveDb(context)
                         )
@@ -237,5 +257,51 @@ class TelecomRepository(private val context: Context) {
         } catch (_: Throwable) {
         }
         return list
+    }
+
+    /**
+     * Builds a concise Pre-Call Context string (last call history + saved call note)
+     * so the user immediately remembers prior context BEFORE answering.
+     */
+    fun buildPreCallContextSummary(rawNumber: String?): String? {
+        val norm = VietnamesePhoneClassifier.normalizeNumber(rawNumber)
+        if (norm.length < 4) return null
+        val parts = mutableListOf<String>()
+
+        val note = prefs.getCallNote(norm)
+        if (note.isNotBlank()) {
+            parts.add("Ghi chú: ${note.take(42)}")
+        }
+
+        if (hasPermission(Manifest.permission.READ_CALL_LOG)) {
+            val tail = norm.takeLast(minOf(8, norm.length))
+            try {
+                context.contentResolver.query(
+                    CallLog.Calls.CONTENT_URI,
+                    arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.DURATION, CallLog.Calls.TYPE),
+                    "${CallLog.Calls.NUMBER} LIKE ?",
+                    arrayOf("%$tail"),
+                    "${CallLog.Calls.DATE} DESC"
+                )?.use { c ->
+                    if (c.moveToFirst()) {
+                        val ts = c.getLong(1)
+                        val durSec = c.getLong(2)
+                        val type = c.getInt(3)
+                        val rel = DateUtils.getRelativeTimeSpanString(
+                            ts, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
+                        )
+                        val typeStr = when (type) {
+                            CallLog.Calls.MISSED_TYPE -> "Nhỡ"
+                            CallLog.Calls.OUTGOING_TYPE -> "Gọi đi"
+                            else -> "Gọi đến"
+                        }
+                        val durStr = if (durSec >= 60) "${durSec / 60}p${durSec % 60}s" else if (durSec > 0) "${durSec}s" else ""
+                        parts.add(if (durStr.isNotEmpty()) "$typeStr $rel · $durStr" else "$typeStr $rel")
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return if (parts.isEmpty()) null else parts.joinToString("  ·  ")
     }
 }

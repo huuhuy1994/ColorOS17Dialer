@@ -26,7 +26,9 @@ object VietnamesePhoneClassifier {
         val isSavedContact: Boolean = false,
         val contactName: String? = null,
         val isEmergencyRepeatCall: Boolean = false,
+        val vipWhitelistNumbers: Set<String> = emptySet(),
         val recentShortRingsCount: Int = 0,
+        val hourOfDay24: Int = 10,
         val verifiedUtilityIdEnabled: Boolean = true,
         val communityDb: CommunitySpamDbManager.CommunitySpamDb? = null
     )
@@ -180,6 +182,20 @@ object VietnamesePhoneClassifier {
     }
 
     fun classify(rawNumber: String?, cfg: ConfigSnapshot): CallerAssessment {
+        val rawResult = classifyCore(rawNumber, cfg)
+        val risk = SpamRiskScoringEngine.evaluate(
+            SpamRiskScoringEngine.RiskInput(
+                normalizedNumber = rawResult.normalizedNumber,
+                trustLevel = rawResult.trustLevel,
+                reportCount = rawResult.reportCount,
+                shortRingsCount = cfg.recentShortRingsCount,
+                hourOfDay24 = cfg.hourOfDay24
+            )
+        )
+        return rawResult.copy(riskScore = risk.riskScore)
+    }
+
+    private fun classifyCore(rawNumber: String?, cfg: ConfigSnapshot): CallerAssessment {
         val norm = normalizeNumber(rawNumber)
         val display = formatDisplayNumber(rawNumber)
         val carrier = detectVietnameseCarrier(norm)
@@ -195,6 +211,21 @@ object VietnamesePhoneClassifier {
                 detailSubtitle = "Không hiển thị số gọi đến",
                 carrierName = "Ẩn danh",
                 shouldDisallow = block,
+                shouldSilence = false
+            )
+        }
+
+        // 0B. VIP Whitelist ALWAYS bypasses Focus / Strict / Schedule / Blacklist barriers!
+        if (norm.isNotEmpty() && cfg.vipWhitelistNumbers.contains(norm)) {
+            val name = cfg.contactName?.takeIf { it.isNotBlank() }
+            return CallerAssessment(
+                normalizedNumber = norm,
+                displayNumber = display,
+                trustLevel = CallerTrustLevel.CONTACT,
+                categoryLabel = name ?: "VIP ưu tiên",
+                detailSubtitle = "Danh sách VIP vượt rào · $carrier",
+                carrierName = carrier,
+                shouldDisallow = false,
                 shouldSilence = false
             )
         }
