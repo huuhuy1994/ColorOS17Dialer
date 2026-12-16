@@ -8,7 +8,6 @@ import com.example.coloros17dialer.core.model.ShieldProfile
 import com.example.coloros17dialer.core.model.SpeedDialEntry
 import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
 import org.json.JSONArray
-import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
