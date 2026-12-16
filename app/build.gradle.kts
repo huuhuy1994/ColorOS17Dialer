@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.coloros17dialer"
         minSdk = 29
         targetSdk = 35
-        versionCode = 30200 + ciBuildNumber
-        versionName = if (ciBuildNumber > 0) "3.2.$ciBuildNumber" else "3.2.0"
+        versionCode = 50000 + ciBuildNumber
+        versionName = if (ciBuildNumber > 0) "5.0.$ciBuildNumber" else "5.0.0"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -66,6 +66,7 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
     testImplementation("junit:junit:4.13.2")
