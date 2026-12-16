@@ -6,6 +6,7 @@ import com.example.coloros17dialer.core.model.CallerTrustLevel
 import com.example.coloros17dialer.core.model.GlassThemeMode
 import com.example.coloros17dialer.core.model.ShieldProfile
 import com.example.coloros17dialer.core.model.SpeedDialEntry
+import com.example.coloros17dialer.core.model.SwipeActionOption
 import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
 import org.json.JSONArray
 import org.json.JSONObject
@@ -120,6 +121,21 @@ class DialerPrefs(context: Context) {
 
     // --- v2.3 NEW: Community GitHub Spam DB & Android System Blocklist Sync ---
     // --- v5.0 NEW: Lock-Screen Privacy, Heads-Up Banner, Auto-Redial, Key Audio & Haptics, VIP Whitelist & Audit Log ---
+    // --- v5.1 NEW: Customizable Left/Right Swipe Actions (9 options, Right=CALL, Left=SMS default) ---
+    var swipeRightAction: SwipeActionOption
+        get() = SwipeActionOption.fromId(
+            prefs.getString("v51_swipe_right_action", SwipeActionOption.CALL.id),
+            SwipeActionOption.CALL
+        )
+        set(v) = prefs.edit().putString("v51_swipe_right_action", v.id).apply()
+
+    var swipeLeftAction: SwipeActionOption
+        get() = SwipeActionOption.fromId(
+            prefs.getString("v51_swipe_left_action", SwipeActionOption.SMS.id),
+            SwipeActionOption.SMS
+        )
+        set(v) = prefs.edit().putString("v51_swipe_left_action", v.id).apply()
+
     var lockScreenPrivacyMask: Boolean
         get() = prefs.getBoolean("v5_lock_privacy_mask", false)
         set(v) = prefs.edit().putBoolean("v5_lock_privacy_mask", v).apply()
@@ -575,6 +591,8 @@ class DialerPrefs(context: Context) {
         val out = JSONObject()
         out.put("app", "ColorOS17Dialer")
         out.put("version", 5)
+        out.put("v51_swipe_right_action", swipeRightAction.id)
+        out.put("v51_swipe_left_action", swipeLeftAction.id)
         out.put("v5_lock_privacy_mask", lockScreenPrivacyMask)
         out.put("v5_heads_up_banner", headsUpIncomingBannerEnabled)
         out.put("v5_auto_redial", autoRedialEnabled)
@@ -663,6 +681,8 @@ class DialerPrefs(context: Context) {
             root.optJSONObject("call_notes")?.let {
                 prefs.edit().putString("call_notes_json", it.toString()).apply()
             }
+            swipeRightAction = SwipeActionOption.fromId(root.optString("v51_swipe_right_action", ""), SwipeActionOption.CALL)
+            swipeLeftAction = SwipeActionOption.fromId(root.optString("v51_swipe_left_action", ""), SwipeActionOption.SMS)
             lockScreenPrivacyMask = root.optBoolean("v5_lock_privacy_mask", false)
             headsUpIncomingBannerEnabled = root.optBoolean("v5_heads_up_banner", true)
             autoRedialEnabled = root.optBoolean("v5_auto_redial", true)

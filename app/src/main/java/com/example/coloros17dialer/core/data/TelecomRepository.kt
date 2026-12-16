@@ -304,4 +304,19 @@ class TelecomRepository(private val context: Context) {
         }
         return if (parts.isEmpty()) null else parts.joinToString("  ·  ")
     }
+
+    fun deleteCallLogIds(ids: List<Long>): Int {
+        if (ids.isEmpty() || !hasPermission(Manifest.permission.WRITE_CALL_LOG)) return 0
+        return try {
+            val placeholders = ids.joinToString(",") { "?" }
+            val args = ids.map { it.toString() }.toTypedArray()
+            context.contentResolver.delete(
+                CallLog.Calls.CONTENT_URI,
+                "${CallLog.Calls._ID} IN ($placeholders)",
+                args
+            )
+        } catch (_: Throwable) {
+            0
+        }
+    }
 }

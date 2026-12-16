@@ -127,6 +127,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     private var isOnHold = false
     private var isDtmfOpen = false
     private var lastPowerPressMs = 0L
+    private var savedRingVolumeBeforePickup: Int? = null
     private val dtmfHistory = StringBuilder()
 
     private lateinit var rootFrame: FrameLayout
@@ -177,6 +178,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             setTurnScreenOn(true)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        volumeControlStream = AudioManager.STREAM_VOICE_CALL
 
         prefs = DialerPrefs(this)
         repo = TelecomRepository(this)
@@ -247,6 +249,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         bgContextExecutor.shutdownNow()
         gestureEngine.stop()
         CallSessionBus.removeListener(this)
+        restoreRingVolumeIfReduced()
         releaseProximityWakeLock()
         super.onDestroy()
     }
@@ -1197,6 +1200,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             lastUiMode = targetMode
 
             if (targetMode == 1) {
+                volumeControlStream = AudioManager.STREAM_RING
                 if (modeChanged) {
                     activeControlsHost.visibility = View.GONE
                     UnifiedGlassTokens.springRevealView(incomingControlsHost, slideFromY = dp(24f).toFloat(), startScale = 0.96f)
@@ -1263,6 +1267,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     )
                 )
             } else {
+                volumeControlStream = AudioManager.STREAM_VOICE_CALL
+                restoreRingVolumeIfReduced()
+
                 // Stop VIP Flash & Drive countdown as soon as call connects
                 vipFlash.stop()
                 timerHandler.removeCallbacks(driveAutoAnswerRunnable)
@@ -1345,9 +1352,22 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             try {
                 val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 val cur = am?.getStreamVolume(AudioManager.STREAM_RING) ?: 0
-                if (cur > 2) am?.setStreamVolume(AudioManager.STREAM_RING, 2, 0)
+                if (cur > 2) {
+                    if (savedRingVolumeBeforePickup == null) savedRingVolumeBeforePickup = cur
+                    am?.setStreamVolume(AudioManager.STREAM_RING, 2, 0)
+                }
             } catch (_: Throwable) {
             }
+        }
+    }
+
+    private fun restoreRingVolumeIfReduced() {
+        val original = savedRingVolumeBeforePickup ?: return
+        savedRingVolumeBeforePickup = null
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            am?.setStreamVolume(AudioManager.STREAM_RING, original, 0)
+        } catch (_: Throwable) {
         }
     }
 
@@ -1383,21 +1403,62 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (prefs.gestureHardwareKeyQuickSilence) {
-            if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-                onFlipToSilence()
-                return true
-            }
-            if (keyCode == KeyEvent.KEYCODE_POWER) {
-                val now = System.currentTimeMillis()
-                if (now - lastPowerPressMs < 650L) {
-                    CallSessionBus.declineOrDisconnect()
+        val state = CallSessionBus.getStateOf(CallSessionBus.activeCall)
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            if (state == Call.STATE_RINGING) {
+                if (prefs.gestureHardwareKeyQuickSilence) {
+                    if (event == null || event.repeatCount == 0) {
+                        onFlipToSilence()
+                    }
                     return true
                 }
-                lastPowerPressMs = now
+                return super.onKeyDown(keyCode, event)
+            }
+            // Active / Dialing / Connecting / Holding -> Adjust Call Voice Volume (supports Bluetooth SCO + System UI)
+            val direction = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                AudioManager.ADJUST_RAISE
+            } else {
+                AudioManager.ADJUST_LOWER
+            }
+            return try {
+                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                if (am != null) {
+                    am.adjustSuggestedStreamVolume(
+                        direction,
+                        AudioManager.STREAM_VOICE_CALL,
+                        AudioManager.FLAG_SHOW_UI
+                    )
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            } catch (_: Throwable) {
+                super.onKeyDown(keyCode, event)
             }
         }
+
+        if (keyCode == KeyEvent.KEYCODE_POWER &&
+            state == Call.STATE_RINGING &&
+            prefs.gestureHardwareKeyQuickSilence
+        ) {
+            val now = System.currentTimeMillis()
+            if (now - lastPowerPressMs < 650L) {
+                CallSessionBus.declineOrDisconnect()
+                return true
+            }
+            lastPowerPressMs = now
+        }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            val state = CallSessionBus.getStateOf(CallSessionBus.activeCall)
+            if (state != Call.STATE_RINGING || prefs.gestureHardwareKeyQuickSilence) {
+                return true
+            }
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun showQuickRejectSmsSheet() {

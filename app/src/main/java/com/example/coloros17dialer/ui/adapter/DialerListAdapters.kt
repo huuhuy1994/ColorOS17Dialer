@@ -141,6 +141,8 @@ class CallLogAdapter(
     }
 
     override fun onBindViewHolder(h: CallHolder, position: Int) {
+        h.root.translationX = 0f
+        h.root.translationY = 0f
         val group = items[position]
         val item = group.primary
         val accent = UnifiedGlassTokens.trustAccentColor(item.assessment.trustLevel, palette)

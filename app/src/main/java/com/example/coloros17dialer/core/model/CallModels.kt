@@ -86,3 +86,71 @@ data class SpeedDialEntry(
     val name: String,
     val normalizedNumber: String
 )
+
+
+enum class SwipeActionOption(
+    val id: String,
+    val title: String,
+    val swipeLabel: String,
+    val description: String
+) {
+    CALL(
+        id = "call",
+        title = "Gọi điện",
+        swipeLabel = "Gọi ngay",
+        description = "Gọi ngay lập tức (tự dùng SIM đã nhớ)"
+    ),
+    SMS(
+        id = "sms",
+        title = "Nhắn tin SMS",
+        swipeLabel = "Nhắn tin",
+        description = "Mở trình nhắn tin SMS tới số này"
+    ),
+    ZALO(
+        id = "zalo",
+        title = "Mở Zalo 1 chạm",
+        swipeLabel = "Mở Zalo",
+        description = "Mở thẳng Zalo (tự chuyển SMS nếu là tổng đài)"
+    ),
+    MULTI_CHAT(
+        id = "multi_chat",
+        title = "Chat đa nền tảng",
+        swipeLabel = "Mở Chat",
+        description = "Chọn nhanh Zalo · Telegram · WhatsApp · SMS"
+    ),
+    DELETE_OPTIONS(
+        id = "delete_options",
+        title = "Tùy chọn Xóa",
+        swipeLabel = "Xóa",
+        description = "Mở thẻ Xóa cuộc gọi hoặc Chặn & Xóa"
+    ),
+    BLOCK_NOW(
+        id = "block_now",
+        title = "Chặn số ngay",
+        swipeLabel = "Chặn số",
+        description = "Chặn ngay và đồng bộ Danh sách chặn máy"
+    ),
+    CALLBACK_REMINDER(
+        id = "callback_reminder",
+        title = "Nhắc gọi lại",
+        swipeLabel = "Nhắc gọi",
+        description = "Hẹn thông báo gọi lại sau 15p · 30p · 1h · 2h"
+    ),
+    NOTE_OR_TAG(
+        id = "note_or_tag",
+        title = "Ghi chú / Gắn nhãn",
+        swipeLabel = "Ghi chú",
+        description = "Lưu ghi chú hoặc gắn nhãn phân loại số"
+    ),
+    NONE(
+        id = "none",
+        title = "Tắt (Không hành động)",
+        swipeLabel = "",
+        description = "Khóa vuốt chiều này để chống chạm nhầm"
+    );
+
+    companion object {
+        fun fromId(id: String?, fallback: SwipeActionOption): SwipeActionOption =
+            entries.firstOrNull { it.id == id } ?: fallback
+    }
+}

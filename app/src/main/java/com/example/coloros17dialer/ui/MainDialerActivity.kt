@@ -66,6 +66,7 @@ import com.example.coloros17dialer.core.model.GlassThemeMode
 import com.example.coloros17dialer.core.model.GroupedRecentCall
 import com.example.coloros17dialer.core.model.RecentCallItem
 import com.example.coloros17dialer.core.model.ShieldProfile
+import com.example.coloros17dialer.core.model.SwipeActionOption
 import com.example.coloros17dialer.core.spam.CommunitySpamDbManager
 import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
@@ -1272,16 +1273,12 @@ class MainDialerActivity : AppCompatActivity() {
                 context = this,
                 palette = palette,
                 isEnabledProvider = { prefs.swipeActionsEnabled && !isKeypadOpen },
+                rightActionProvider = { prefs.swipeRightAction },
+                leftActionProvider = { prefs.swipeLeftAction },
                 itemAt = { pos -> adapter.getItemAt(pos) },
-                onSwipeCall = { grp ->
+                onSwipeTriggered = { grp, action ->
                     triggerHaptic()
-                    repo.placeCall(grp.primary.number)
-                },
-                onSwipeZalo = { grp ->
-                    triggerHaptic()
-                    if (!ZaloLauncher.openZaloChat(this, grp.primary.number)) {
-                        ZaloLauncher.openSmsComposer(this, grp.primary.number)
-                    }
+                    executeSwipeAction(grp, action)
                 }
             )
         ).attachToRecyclerView(rv)
@@ -1823,6 +1820,11 @@ class MainDialerActivity : AppCompatActivity() {
                     }
                 },
                 LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_trash_delete,
+                    title = if (group.count > 1) "Xóa nhóm ${group.count} cuộc gọi khỏi nhật ký" else "Xóa cuộc gọi khỏi nhật ký",
+                    accentColor = palette.accentCoral
+                ) { deleteCallGroupNow(group) },
+                LiquidGlassBottomSheet.ActionRow(
                     iconRes = R.drawable.ic_globe_lookup,
                     title = "Tra cứu thông tin số trên Web"
                 ) {
@@ -2202,15 +2204,79 @@ class MainDialerActivity : AppCompatActivity() {
             key = "v40_breakthroughs",
             iconRes = R.drawable.ic_chart_shield,
             title = "Siêu tiện ích v5.0 (Heads-Up · Riêng tư · Poster)",
-            badgeText = "v5.0 Toàn diện",
+            badgeText = "v5.1 Toàn diện",
             badgeColor = palette.accentEmerald
         ) { content ->
             content.addView(buildGlassToggleCard(
                 iconRes = R.drawable.ic_phone_filled,
-                title = "Vuốt ngang Nhật ký (Gọi / Mở Zalo)",
-                subtitle = "Vuốt phải để gọi ngay · Vuốt trái để mở Zalo 1 chạm",
+                title = "Vuốt ngang Nhật ký (Tùy chỉnh 9 chức năng)",
+                subtitle = "Phải (→): ${prefs.swipeRightAction.title}  ·  Trái (←): ${prefs.swipeLeftAction.title}",
                 checked = prefs.swipeActionsEnabled
             ) { prefs.swipeActionsEnabled = it })
+
+            val swipePickRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10f) }
+            }
+
+            val btnPickRight = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) }
+                background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 14f, tintColor = palette.accentEmerald, tintStrength = 0.16f)
+                addView(TextView(this@MainDialerActivity).apply {
+                    text = "Vuốt phải (→)"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTextColor(palette.textSecondary)
+                })
+                addView(TextView(this@MainDialerActivity).apply {
+                    text = "${prefs.swipeRightAction.title} ▾"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setTextColor(palette.accentEmerald)
+                    maxLines = 1
+                    setPadding(0, dp(2f), 0, 0)
+                })
+                setOnClickListener {
+                    triggerHaptic()
+                    showSwipeActionPickerSheet(isRightDirection = true)
+                }
+            }
+
+            val btnPickLeft = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 14f, tintColor = palette.accentCobalt, tintStrength = 0.16f)
+                addView(TextView(this@MainDialerActivity).apply {
+                    text = "Vuốt trái (←)"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTextColor(palette.textSecondary)
+                })
+                addView(TextView(this@MainDialerActivity).apply {
+                    text = "${prefs.swipeLeftAction.title} ▾"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setTextColor(palette.accentCobalt)
+                    maxLines = 1
+                    setPadding(0, dp(2f), 0, 0)
+                })
+                setOnClickListener {
+                    triggerHaptic()
+                    showSwipeActionPickerSheet(isRightDirection = false)
+                }
+            }
+
+            UnifiedGlassTokens.attachSpringPress(btnPickRight)
+            UnifiedGlassTokens.attachSpringPress(btnPickLeft)
+            swipePickRow.addView(btnPickRight)
+            swipePickRow.addView(btnPickLeft)
+            content.addView(swipePickRow)
 
             content.addView(buildGlassToggleCard(
                 iconRes = R.drawable.ic_sim_card,
@@ -3239,7 +3305,7 @@ class MainDialerActivity : AppCompatActivity() {
         card.addView(backupRow)
 
         val tvUpdate = TextView(this).apply {
-            text = "Kiểm tra cập nhật APK (v5.0.0)"
+            text = "Kiểm tra cập nhật APK (v5.1.0)"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.accentEmerald)
@@ -3276,7 +3342,7 @@ class MainDialerActivity : AppCompatActivity() {
                             tvUpdate.text = "Đang dùng bản mới nhất (${rel.tagName})"
                         }
                     }.onFailure {
-                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.0.0)"
+                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.1.0)"
                         Toast.makeText(this@MainDialerActivity, "Chưa có bản Release mới trên GitHub.", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -3902,6 +3968,186 @@ class MainDialerActivity : AppCompatActivity() {
             title = "Nhật ký kiểm tra Khiên AI (${logs.size})",
             subtitle = "Chạm vào bất kỳ dòng nào để xem lý do hoặc Bỏ chặn & thêm VIP 1 chạm",
             actions = rows
+        )
+    }
+
+    private fun showDeleteCallGroupSheet(group: GroupedRecentCall) {
+        val item = group.primary
+        val titleName = item.cachedName ?: item.assessment.displayNumber
+        val countLabel = if (group.count > 1) "${group.count} cuộc gọi liên tiếp" else "cuộc gọi này"
+        val norm = item.assessment.normalizedNumber
+
+        LiquidGlassBottomSheet.showActions(
+            context = this,
+            palette = palette,
+            title = "Xóa nhật ký · $titleName",
+            subtitle = "Chọn thao tác cho $countLabel (${item.assessment.displayNumber})",
+            actions = listOf(
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_trash_delete,
+                    title = "Xóa $countLabel khỏi Nhật ký",
+                    accentColor = palette.accentCoral
+                ) { deleteCallGroupNow(group) },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_status_blocked,
+                    title = "Chặn số này & Xóa khỏi Nhật ký",
+                    accentColor = palette.accentCoral
+                ) {
+                    if (norm.isNotEmpty()) {
+                        prefs.saveUserTag(norm, "Đã chặn thủ công", CallerTrustLevel.SCAM_BLOCKED)
+                        if (prefs.autoSyncSystemBlocked) SystemBlockedNumberSync.pushNumberToSystem(this, norm)
+                    }
+                    deleteCallGroupNow(group)
+                },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_sms_quick,
+                    title = "Chuyển sang Nhắn tin SMS",
+                    accentColor = palette.accentCobalt
+                ) { ZaloLauncher.openSmsComposer(this, item.number) }
+            )
+        )
+    }
+
+    private fun deleteCallGroupNow(group: GroupedRecentCall) {
+        val ids = group.items.map { it.id }
+        val idSet = ids.toSet()
+        // Optimistic instant UI removal + async Android CallLog deletion
+        cachedRecentCalls = cachedRecentCalls.filterNot { it.id in idSet }
+        applyRecentCallsFilter()
+        ioExecutor.execute {
+            val deleted = repo.deleteCallLogIds(ids)
+            runOnUiThread {
+                Toast.makeText(
+                    this@MainDialerActivity,
+                    if (deleted > 0) "Đã xóa $deleted mục khỏi Nhật ký cuộc gọi"
+                    else "Cần cấp quyền Ghi nhật ký cuộc gọi để xóa vĩnh viễn.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                refreshDataAsync()
+            }
+        }
+    }
+
+    private fun executeSwipeAction(group: GroupedRecentCall, action: SwipeActionOption) {
+        val item = group.primary
+        val titleName = item.cachedName ?: item.assessment.displayNumber
+        val norm = item.assessment.normalizedNumber
+        when (action) {
+            SwipeActionOption.CALL -> repo.placeCall(item.number)
+            SwipeActionOption.SMS -> ZaloLauncher.openSmsComposer(this, item.number)
+            SwipeActionOption.ZALO -> {
+                if (!ZaloLauncher.openZaloChat(this, item.number)) {
+                    ZaloLauncher.openSmsComposer(this, item.number)
+                }
+            }
+            SwipeActionOption.MULTI_CHAT -> showMultiMessengerSheet(titleName, item.number)
+            SwipeActionOption.DELETE_OPTIONS -> showDeleteCallGroupSheet(group)
+            SwipeActionOption.BLOCK_NOW -> {
+                if (norm.isNotEmpty()) {
+                    prefs.saveUserTag(norm, "Chặn nhanh bằng vuốt", CallerTrustLevel.SCAM_BLOCKED)
+                    if (prefs.autoSyncSystemBlocked) {
+                        SystemBlockedNumberSync.pushNumberToSystem(this, norm)
+                    }
+                    Toast.makeText(this, "Đã chặn ${item.assessment.displayNumber}", Toast.LENGTH_SHORT).show()
+                    refreshDataAsync()
+                }
+            }
+            SwipeActionOption.CALLBACK_REMINDER -> showCallBackReminderSheet(item.number, titleName)
+            SwipeActionOption.NOTE_OR_TAG -> showQuickNoteOrTagSheet(group)
+            SwipeActionOption.NONE -> Unit
+        }
+    }
+
+    private fun showQuickNoteOrTagSheet(group: GroupedRecentCall) {
+        val item = group.primary
+        val norm = item.assessment.normalizedNumber
+        val titleName = item.cachedName ?: item.assessment.displayNumber
+        val existingNote = if (norm.isNotEmpty()) prefs.getCallNote(norm) else ""
+
+        LiquidGlassBottomSheet.showActions(
+            context = this,
+            palette = palette,
+            title = "Ghi chú & Gắn nhãn · $titleName",
+            subtitle = if (existingNote.isNotEmpty()) "Ghi chú hiện tại: $existingNote" else item.assessment.displayNumber,
+            actions = listOf(
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_call_note,
+                    title = if (existingNote.isNotEmpty()) "Sửa ghi chú cuộc gọi" else "Thêm ghi chú cho số này",
+                    accentColor = palette.accentEmerald
+                ) {
+                    if (norm.isEmpty()) return@ActionRow
+                    LiquidGlassBottomSheet.showTextInput(
+                        context = this,
+                        palette = palette,
+                        title = "Ghi chú · $titleName",
+                        subtitle = "Ghi chú sẽ tự hiển thị trên màn hình trước khi bạn nhấc máy",
+                        hint = "Ví dụ: Shipper quen, Thợ điện, Khách hàng...",
+                        initialText = existingNote,
+                        confirmLabel = "Lưu ghi chú"
+                    ) { text ->
+                        prefs.saveCallNote(norm, text.trim())
+                        Toast.makeText(this, "Đã lưu ghi chú cho $titleName", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_tag_label,
+                    title = "Gắn nhãn phân loại (Spam / Shipper / An toàn)",
+                    accentColor = palette.accentAmber
+                ) {
+                    startActivity(Intent(this, PostCallTagActivity::class.java).apply {
+                        putExtra("raw_number", item.number)
+                    })
+                }
+            )
+        )
+    }
+
+    private fun swipeOptionIconRes(opt: SwipeActionOption): Int = when (opt) {
+        SwipeActionOption.CALL -> R.drawable.ic_phone_filled
+        SwipeActionOption.SMS -> R.drawable.ic_sms_quick
+        SwipeActionOption.ZALO -> R.drawable.ic_zalo_chat
+        SwipeActionOption.MULTI_CHAT -> R.drawable.ic_chat_multi
+        SwipeActionOption.DELETE_OPTIONS -> R.drawable.ic_trash_delete
+        SwipeActionOption.BLOCK_NOW -> R.drawable.ic_status_blocked
+        SwipeActionOption.CALLBACK_REMINDER -> R.drawable.ic_alarm_callback
+        SwipeActionOption.NOTE_OR_TAG -> R.drawable.ic_call_note
+        SwipeActionOption.NONE -> R.drawable.ic_lock_privacy
+    }
+
+    private fun swipeOptionAccentColor(opt: SwipeActionOption): Int = when (opt) {
+        SwipeActionOption.CALL -> palette.accentEmerald
+        SwipeActionOption.SMS, SwipeActionOption.ZALO, SwipeActionOption.MULTI_CHAT -> palette.accentCobalt
+        SwipeActionOption.DELETE_OPTIONS, SwipeActionOption.BLOCK_NOW -> palette.accentCoral
+        SwipeActionOption.CALLBACK_REMINDER -> palette.accentAmber
+        SwipeActionOption.NOTE_OR_TAG -> palette.accentEmerald
+        SwipeActionOption.NONE -> palette.textMuted
+    }
+
+    private fun showSwipeActionPickerSheet(isRightDirection: Boolean) {
+        val current = if (isRightDirection) prefs.swipeRightAction else prefs.swipeLeftAction
+        val dirLabel = if (isRightDirection) "Vuốt sang phải (→)" else "Vuốt sang trái (←)"
+        val actions = SwipeActionOption.entries.map { opt ->
+            val selectedTag = if (opt == current) "  ·  Đang chọn" else ""
+            LiquidGlassBottomSheet.ActionRow(
+                iconRes = swipeOptionIconRes(opt),
+                title = "${opt.title}$selectedTag",
+                accentColor = swipeOptionAccentColor(opt)
+            ) {
+                if (isRightDirection) {
+                    prefs.swipeRightAction = opt
+                } else {
+                    prefs.swipeLeftAction = opt
+                }
+                Toast.makeText(this, "$dirLabel: ${opt.title}", Toast.LENGTH_SHORT).show()
+                rebuildShieldPageOnly()
+            }
+        }
+        LiquidGlassBottomSheet.showActions(
+            context = this,
+            palette = palette,
+            title = "Chọn chức năng · $dirLabel",
+            subtitle = "Đang dùng: ${current.title} (${current.description})",
+            actions = actions
         )
     }
 }
