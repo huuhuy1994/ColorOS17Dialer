@@ -82,7 +82,6 @@ import com.example.coloros17dialer.ui.adapter.CallLogAdapter
 import com.example.coloros17dialer.ui.adapter.CallLogSwipeHelper
 import com.example.coloros17dialer.ui.adapter.ContactsAdapter
 import com.example.coloros17dialer.service.CallSessionBus
-import com.example.coloros17dialer.ui.glass.AlphabetFastScrollerView
 import com.example.coloros17dialer.ui.glass.FloatingGlassDockView
 import com.example.coloros17dialer.widget.SlateGlassDialerWidgetProvider
 import com.example.coloros17dialer.ui.glass.LiquidGlassBottomSheet
@@ -164,8 +163,6 @@ class MainDialerActivity : AppCompatActivity() {
     private var contactsSearchQuery = ""
     private var contactsAdapter: ContactsAdapter? = null
     private var contactsEmptyTv: TextView? = null
-    private var contactsLayoutManager: LinearLayoutManager? = null
-    private var filteredContactsSnapshot: List<ContactItem> = emptyList()
 
     // Auto-Redial on Busy Controller (3 retries, 15s interval)
     private val mainUiHandler = Handler(Looper.getMainLooper())
@@ -1240,14 +1237,12 @@ class MainDialerActivity : AppCompatActivity() {
         val listHost = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        val lm = LinearLayoutManager(this@MainDialerActivity)
-        contactsLayoutManager = lm
         val rv = RecyclerView(this).apply {
-            layoutManager = lm
+            layoutManager = LinearLayoutManager(this@MainDialerActivity)
             isVerticalScrollBarEnabled = false
             itemAnimator = null
             clipToPadding = false
-            setPadding(0, 0, dp(26f), dp(24f))
+            setPadding(0, 0, 0, dp(24f))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -1959,20 +1954,7 @@ class MainDialerActivity : AppCompatActivity() {
         }
         contactsEmptyTv = emptyTv
 
-        val fastScroller = AlphabetFastScrollerView(this, palette) { ch ->
-            scrollContactsToLetter(ch)
-        }.apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                Gravity.END
-            ).apply {
-                topMargin = dp(4f)
-                bottomMargin = dp(10f)
-            }
-        }
         host.addView(rv)
-        host.addView(fastScroller)
         host.addView(emptyTv)
         wrapper.addView(host)
 
@@ -1995,7 +1977,6 @@ class MainDialerActivity : AppCompatActivity() {
             VietnameseT9Matcher.stripVietnameseAccents(it.name).contains(cleanQ) ||
                 it.normalizedNumber.contains(cleanQ)
         }
-        filteredContactsSnapshot = filtered
         contactsAdapter?.submitList(filtered, palette)
         contactsEmptyTv?.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
     }
@@ -3305,7 +3286,7 @@ class MainDialerActivity : AppCompatActivity() {
         card.addView(backupRow)
 
         val tvUpdate = TextView(this).apply {
-            text = "Kiểm tra cập nhật APK (v5.1.0)"
+            text = "Kiểm tra cập nhật APK (v5.1.1)"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.accentEmerald)
@@ -3342,7 +3323,7 @@ class MainDialerActivity : AppCompatActivity() {
                             tvUpdate.text = "Đang dùng bản mới nhất (${rel.tagName})"
                         }
                     }.onFailure {
-                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.1.0)"
+                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.1.1)"
                         Toast.makeText(this@MainDialerActivity, "Chưa có bản Release mới trên GitHub.", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -3717,30 +3698,6 @@ class MainDialerActivity : AppCompatActivity() {
         autoRedialActiveLoop = false
         mainUiHandler.removeCallbacks(autoRedialTicker)
         autoRedialBanner?.visibility = View.GONE
-    }
-
-    private fun scrollContactsToLetter(ch: Char) {
-        val lm = contactsLayoutManager ?: return
-        val list = filteredContactsSnapshot
-        if (list.isEmpty()) return
-        val idx = when (ch) {
-            '★' -> 0
-            '#' -> list.indexOfFirst { c ->
-                val f = c.name.firstOrNull() ?: return@indexOfFirst true
-                !f.isLetter()
-            }
-            else -> {
-                val targetStr = ch.toString()
-                list.indexOfFirst { c ->
-                    val clean = VietnameseT9Matcher.stripVietnameseAccents(c.name).uppercase()
-                    val firstRaw = c.name.trim().firstOrNull()?.uppercaseChar()
-                    if (ch == 'Đ') firstRaw == 'Đ' else clean.startsWith(targetStr)
-                }
-            }
-        }
-        if (idx >= 0) {
-            lm.scrollToPositionWithOffset(idx, dp(4f))
-        }
     }
 
     private fun showMultiMessengerSheet(displayName: String, rawNumber: String) {
