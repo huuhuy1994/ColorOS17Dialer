@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.coloros17dialer"
         minSdk = 29
         targetSdk = 35
-        versionCode = 50100 + ciBuildNumber
-        versionName = if (ciBuildNumber > 0) "5.1.$ciBuildNumber" else "5.1.0"
+        versionCode = 50110 + ciBuildNumber
+        versionName = if (ciBuildNumber > 0) "5.1.$ciBuildNumber" else "5.1.1"
         vectorDrawables.useSupportLibrary = true
     }
 
