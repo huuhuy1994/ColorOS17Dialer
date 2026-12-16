@@ -18,7 +18,7 @@ object AppShortcutPublisher {
     fun refreshDynamicShortcuts(context: Context, prefs: DialerPrefs) {
         try {
             val sm = context.getSystemService(ShortcutManager::class.java) ?: return
-            val topSpeed = prefs.getAllSpeedDials().firstOrNull()
+            val topSpeed = prefs.getAllSpeedDials().values.firstOrNull()
             if (topSpeed == null) {
                 sm.removeDynamicShortcuts(listOf("vip_quick_call"))
                 return
