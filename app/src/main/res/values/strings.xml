@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Điện thoại</string>
+    <string name="shortcut_keypad_short">Bàn phím</string>
+    <string name="shortcut_keypad_long">Mở bàn phím quay số</string>
+    <string name="shortcut_missed_short">Cuộc gọi nhỡ</string>
+    <string name="shortcut_missed_long">Xem cuộc gọi nhỡ</string>
+    <string name="shortcut_focus_short">Tập trung</string>
+    <string name="shortcut_focus_long">Bật / tắt Khiên Tập trung</string>
 </resources>

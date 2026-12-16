@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_keypad"
+        android:enabled="true"
+        android:icon="@drawable/ic_nav_keypad"
+        android:shortcutShortLabel="@string/shortcut_keypad_short"
+        android:shortcutLongLabel="@string/shortcut_keypad_long">
+        <intent
+            android:action="com.example.coloros17dialer.ACTION_OPEN_KEYPAD"
+            android:targetPackage="com.example.coloros17dialer"
+            android:targetClass="com.example.coloros17dialer.ui.MainDialerActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_missed"
+        android:enabled="true"
+        android:icon="@drawable/ic_nav_recents"
+        android:shortcutShortLabel="@string/shortcut_missed_short"
+        android:shortcutLongLabel="@string/shortcut_missed_long">
+        <intent
+            android:action="com.example.coloros17dialer.ACTION_OPEN_MISSED"
+            android:targetPackage="com.example.coloros17dialer"
+            android:targetClass="com.example.coloros17dialer.ui.MainDialerActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="toggle_focus"
+        android:enabled="true"
+        android:icon="@drawable/ic_nav_shield"
+        android:shortcutShortLabel="@string/shortcut_focus_short"
+        android:shortcutLongLabel="@string/shortcut_focus_long">
+        <intent
+            android:action="com.example.coloros17dialer.ACTION_TOGGLE_FOCUS"
+            android:targetPackage="com.example.coloros17dialer"
+            android:targetClass="com.example.coloros17dialer.ui.MainDialerActivity" />
+    </shortcut>
+</shortcuts>
