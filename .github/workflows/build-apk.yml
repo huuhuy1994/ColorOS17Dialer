@@ -51,8 +51,8 @@ jobs:
       - name: Package Output APKs
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/ColorOS17-Dialer-v3.2.${{ github.run_number }}-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk dist/ColorOS17-Dialer-v3.2.${{ github.run_number }}-signed.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/ColorOS17-Dialer-v5.0.${{ github.run_number }}-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/ColorOS17-Dialer-v5.0.${{ github.run_number }}-signed.apk
           ls -lh dist/
 
       - name: Upload APK Artifacts
