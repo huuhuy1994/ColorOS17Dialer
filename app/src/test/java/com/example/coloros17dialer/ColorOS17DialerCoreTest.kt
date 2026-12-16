@@ -1,19 +1,25 @@
 package com.example.coloros17dialer
 
+import com.example.coloros17dialer.core.audio.LiquidKeyAudioEngine
 import com.example.coloros17dialer.core.data.CallLogGrouper
+import com.example.coloros17dialer.core.data.ContactMaintenanceEngine
 import com.example.coloros17dialer.core.glass.EcosystemGlassBridge
 import com.example.coloros17dialer.core.model.CallerAssessment
 import com.example.coloros17dialer.core.model.CallerTrustLevel
+import com.example.coloros17dialer.core.model.ContactItem
 import com.example.coloros17dialer.core.model.GlassThemeMode
 import com.example.coloros17dialer.core.model.RecentCallItem
 import com.example.coloros17dialer.core.model.ShieldProfile
 import com.example.coloros17dialer.core.spam.CommunitySpamDbManager
+import com.example.coloros17dialer.core.reminder.CallBackReminderScheduler
 import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
+import com.example.coloros17dialer.core.spam.SpamRiskScoringEngine
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier.ConfigSnapshot
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
 import com.example.coloros17dialer.core.update.InAppUpdateManager
 import com.example.coloros17dialer.core.util.AppIconStyle
+import com.example.coloros17dialer.core.util.MultiMessengerLauncher
 import com.example.coloros17dialer.core.util.ZaloLauncher
 import com.example.coloros17dialer.core.voice.CallerVoiceAnnouncer
 import org.junit.Assert.assertEquals
@@ -226,5 +232,120 @@ class ColorOS17DialerCoreTest {
         assertEquals(85, snap.borderGlowPct)
         assertEquals("#1ED396", snap.accentHex)
         assertTrue(EcosystemGlassBridge.parseSharedGlassJson("not-json") == null)
+    }
+
+    @Test
+    fun behavioralRiskEngineScoresContactsSafeAndScamHigh() {
+        val contactRisk = SpamRiskScoringEngine.evaluate(
+            SpamRiskScoringEngine.RiskInput("0969167198", CallerTrustLevel.CONTACT)
+        )
+        assertEquals(2, contactRisk.riskScore)
+        assertEquals(98, contactRisk.safetyScore)
+
+        val scamNightRisk = SpamRiskScoringEngine.evaluate(
+            SpamRiskScoringEngine.RiskInput(
+                normalizedNumber = "+22499812345",
+                trustLevel = CallerTrustLevel.SCAM_BLOCKED,
+                reportCount = 920,
+                shortRingsCount = 2,
+                hourOfDay24 = 23,
+                burstCalls10Min = 3
+            )
+        )
+        assertEquals(100, scamNightRisk.riskScore)
+        assertTrue(scamNightRisk.reasons.size >= 4)
+    }
+
+    @Test
+    fun classifierPopulatesBehavioralRiskScoreAutomatically() {
+        val cfg = ConfigSnapshot(hourOfDay24 = 23, recentShortRingsCount = 2)
+        val suspicious = VietnamesePhoneClassifier.classify("02873001234", cfg)
+        assertTrue("Expected high risk >= 75, got ${suspicious.riskScore}", suspicious.riskScore >= 75)
+
+        val verified = VietnamesePhoneClassifier.classify("1900636677", cfg)
+        assertEquals(5, verified.riskScore)
+    }
+
+    @Test
+    fun callBackReminderSchedulerComputesAccurateFutureTimestamp() {
+        val now = 1_700_000_000_000L
+        assertEquals(now + 15L * 60_000L, CallBackReminderScheduler.computeTriggerTimeMs(now, 15))
+        assertEquals(now + 60L * 60_000L, CallBackReminderScheduler.computeTriggerTimeMs(now, 60))
+        // Clamps invalid 0 or negative minutes safely to 1 minute
+        assertEquals(now + 60_000L, CallBackReminderScheduler.computeTriggerTimeMs(now, 0))
+    }
+
+    @Test
+    fun updaterParsesV4VersionTagsAccurately() {
+        assertEquals(40000, InAppUpdateManager.parseVersionCodeFromTag("v4.0.0"))
+        assertEquals(40105, InAppUpdateManager.parseVersionCodeFromTag("v4.1.5"))
+    }
+
+    @Test
+    fun ecosystemGlassBridgeValidatesHexColorsPureKotlin() {
+        assertTrue(EcosystemGlassBridge.isValidHexColor("#1ED396"))
+        assertTrue(EcosystemGlassBridge.isValidHexColor("#CC3B82F6"))
+        assertFalse(EcosystemGlassBridge.isValidHexColor("not-a-color"))
+        assertFalse(EcosystemGlassBridge.isValidHexColor("#12345"))
+    }
+
+    @Test
+    fun vipWhitelistAlwaysBypassesStrictBlockAndFocusProfiles() {
+        val strictCfg = ConfigSnapshot(
+            profile = ShieldProfile.STRICT_BLOCK,
+            vipWhitelistNumbers = setOf("0969167198")
+        )
+        val vipRes = VietnamesePhoneClassifier.classify("+84 969 167 198", strictCfg)
+        assertFalse(vipRes.shouldDisallow)
+        assertFalse(vipRes.shouldSilence)
+        assertEquals(CallerTrustLevel.CONTACT, vipRes.trustLevel)
+
+        val strangerRes = VietnamesePhoneClassifier.classify("0912345678", strictCfg)
+        assertTrue(strangerRes.shouldDisallow)
+    }
+
+    @Test
+    fun convertsLegacyVietnamese11DigitNumbersTo10DigitAccurately() {
+        assertEquals("0381234567", ContactMaintenanceEngine.convertLegacy11To10("01681234567"))
+        assertEquals("0791234567", ContactMaintenanceEngine.convertLegacy11To10("+84 121 123 4567"))
+        assertEquals("0839876543", ContactMaintenanceEngine.convertLegacy11To10("01239876543"))
+        assertEquals("0581112222", ContactMaintenanceEngine.convertLegacy11To10("01881112222"))
+        assertEquals("0593334444", ContactMaintenanceEngine.convertLegacy11To10("01993334444"))
+        assertNull(ContactMaintenanceEngine.convertLegacy11To10("0987654321"))
+    }
+
+    @Test
+    fun detectsDuplicateContactsByNormalizedNumber() {
+        val list = listOf(
+            ContactItem(1L, "Mẹ", "0967188338", "0967188338", "63", true),
+            ContactItem(2L, "MaMa", "+84 967 188 338", "0967188338", "6262", false),
+            ContactItem(3L, "Bố", "0977748833", "0977748833", "26", true)
+        )
+        val dupes = ContactMaintenanceEngine.findDuplicateContacts(list)
+        assertEquals(1, dupes.size)
+        assertEquals("0967188338", dupes[0].normalizedNumber)
+        assertEquals(2, dupes[0].contacts.size)
+    }
+
+    @Test
+    fun buildsMultiMessengerDeepLinksAndValidVCard() {
+        assertEquals("https://zalo.me/0987654321", MultiMessengerLauncher.buildChatUrl(MultiMessengerLauncher.Platform.ZALO, "+84 987 654 321"))
+        assertEquals("https://t.me/+84987654321", MultiMessengerLauncher.buildChatUrl(MultiMessengerLauncher.Platform.TELEGRAM, "0987 654 321"))
+        assertEquals("https://wa.me/84987654321", MultiMessengerLauncher.buildChatUrl(MultiMessengerLauncher.Platform.WHATSAPP, "0987654321"))
+
+        val vcf = MultiMessengerLauncher.buildVCardContent("A Bách", "0989529926", "Đối tác")
+        assertTrue(vcf.contains("BEGIN:VCARD"))
+        assertTrue(vcf.contains("FN:A Bách"))
+        assertTrue(vcf.contains("TEL;TYPE=CELL:0989529926"))
+        assertTrue(vcf.contains("NOTE:Đối tác"))
+        assertTrue(vcf.contains("END:VCARD"))
+    }
+
+    @Test
+    fun resolvesKeyAudioModesAndV5VersionTags() {
+        assertEquals(LiquidKeyAudioEngine.KeyAudioMode.GLASS_DROP, LiquidKeyAudioEngine.KeyAudioMode.fromId(null))
+        assertEquals(LiquidKeyAudioEngine.KeyAudioMode.CLASSIC_DTMF, LiquidKeyAudioEngine.KeyAudioMode.fromId("dtmf"))
+        assertEquals(LiquidKeyAudioEngine.KeyAudioMode.SILENT_HAPTIC, LiquidKeyAudioEngine.KeyAudioMode.fromId("silent"))
+        assertEquals(50000, InAppUpdateManager.parseVersionCodeFromTag("v5.0.0"))
     }
 }
