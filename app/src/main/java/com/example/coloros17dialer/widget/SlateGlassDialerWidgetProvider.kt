@@ -85,7 +85,7 @@ class SlateGlassDialerWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_shield_title, openAppPi)
 
             // Populate 4 quick slots: up to 4 Speed Dials, or fallback to Keypad / Missed / Contacts / Shield
-            val speedDials = prefs.getAllSpeedDials().take(4)
+            val speedDials = prefs.getAllSpeedDials().values.take(4)
             val slotIds = intArrayOf(R.id.widget_slot_1, R.id.widget_slot_2, R.id.widget_slot_3, R.id.widget_slot_4)
             val fallbackActions = listOf(
                 "Bàn phím" to MainDialerActivity.ACTION_OPEN_KEYPAD,
