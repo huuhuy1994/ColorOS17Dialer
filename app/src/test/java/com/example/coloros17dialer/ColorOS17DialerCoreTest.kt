@@ -10,6 +10,7 @@ import com.example.coloros17dialer.core.model.ContactItem
 import com.example.coloros17dialer.core.model.GlassThemeMode
 import com.example.coloros17dialer.core.model.RecentCallItem
 import com.example.coloros17dialer.core.model.ShieldProfile
+import com.example.coloros17dialer.core.model.SwipeActionOption
 import com.example.coloros17dialer.core.spam.CommunitySpamDbManager
 import com.example.coloros17dialer.core.reminder.CallBackReminderScheduler
 import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
@@ -347,5 +348,20 @@ class ColorOS17DialerCoreTest {
         assertEquals(LiquidKeyAudioEngine.KeyAudioMode.CLASSIC_DTMF, LiquidKeyAudioEngine.KeyAudioMode.fromId("dtmf"))
         assertEquals(LiquidKeyAudioEngine.KeyAudioMode.SILENT_HAPTIC, LiquidKeyAudioEngine.KeyAudioMode.fromId("silent"))
         assertEquals(50000, InAppUpdateManager.parseVersionCodeFromTag("v5.0.0"))
+    }
+
+    @Test
+    fun resolvesAllNineConfigurableSwipeActionsAndV51VersionTag() {
+        assertEquals(9, SwipeActionOption.entries.size)
+        assertEquals(SwipeActionOption.CALL, SwipeActionOption.fromId(null, SwipeActionOption.CALL))
+        assertEquals(SwipeActionOption.SMS, SwipeActionOption.fromId("unknown_id", SwipeActionOption.SMS))
+        assertEquals(SwipeActionOption.ZALO, SwipeActionOption.fromId("zalo", SwipeActionOption.CALL))
+        assertEquals(SwipeActionOption.MULTI_CHAT, SwipeActionOption.fromId("multi_chat", SwipeActionOption.CALL))
+        assertEquals(SwipeActionOption.DELETE_OPTIONS, SwipeActionOption.fromId("delete_options", SwipeActionOption.CALL))
+        assertEquals(SwipeActionOption.BLOCK_NOW, SwipeActionOption.fromId("block_now", SwipeActionOption.CALL))
+        assertEquals(SwipeActionOption.CALLBACK_REMINDER, SwipeActionOption.fromId("callback_reminder", SwipeActionOption.CALL))
+        assertEquals(SwipeActionOption.NOTE_OR_TAG, SwipeActionOption.fromId("note_or_tag", SwipeActionOption.CALL))
+        assertEquals(SwipeActionOption.NONE, SwipeActionOption.fromId("none", SwipeActionOption.CALL))
+        assertEquals(50100, InAppUpdateManager.parseVersionCodeFromTag("v5.1.0"))
     }
 }
