@@ -352,7 +352,7 @@ class ColorOS17DialerCoreTest {
 
     @Test
     fun resolvesAllNineConfigurableSwipeActionsAndV51VersionTag() {
-        assertEquals(9, SwipeActionOption.entries.size)
+        assertEquals(10, SwipeActionOption.entries.size)
         assertEquals(SwipeActionOption.CALL, SwipeActionOption.fromId(null, SwipeActionOption.CALL))
         assertEquals(SwipeActionOption.SMS, SwipeActionOption.fromId("unknown_id", SwipeActionOption.SMS))
         assertEquals(SwipeActionOption.ZALO, SwipeActionOption.fromId("zalo", SwipeActionOption.CALL))
@@ -363,5 +363,15 @@ class ColorOS17DialerCoreTest {
         assertEquals(SwipeActionOption.NOTE_OR_TAG, SwipeActionOption.fromId("note_or_tag", SwipeActionOption.CALL))
         assertEquals(SwipeActionOption.NONE, SwipeActionOption.fromId("none", SwipeActionOption.CALL))
         assertEquals(50100, InAppUpdateManager.parseVersionCodeFromTag("v5.1.0"))
+    }
+
+    @Test
+    fun supportsCopyNumberSwipeOptionAndVietnameseDurationFormatting() {
+        assertEquals(SwipeActionOption.COPY_NUMBER, SwipeActionOption.fromId("copy_number", SwipeActionOption.CALL))
+        assertEquals("Không kết nối", ContactMaintenanceEngine.formatDurationVi(0L))
+        assertEquals("45s", ContactMaintenanceEngine.formatDurationVi(45L))
+        assertEquals("2p 15s", ContactMaintenanceEngine.formatDurationVi(135L))
+        assertEquals("1g 5p", ContactMaintenanceEngine.formatDurationVi(3900L))
+        assertEquals(50200, InAppUpdateManager.parseVersionCodeFromTag("v5.2.0"))
     }
 }
