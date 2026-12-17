@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -23,11 +22,10 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 
 /**
- * 2-tier Floating Liquid Glass Context Menu (v5.3.1):
- * - High-opacity glass surface prevents background rows/headers from bleeding through text
- * - Tier 1: Horizontal 4-button quick action bar (Gọi, Sao chép, SMS, Chat)
- * - Tier 2: Compact single-line management rows with safe screen bounds clamping
- * - Auto-flips upward when anchored near the lower half of the screen
+ * 2-tier Floating Liquid Glass Context Menu (v5.3.3):
+ * - Uses UnifiedGlassTokens.glassCard(...) directly so appearance matches the entire app
+ * - Tier 1: 4 quick action glass pills (Gọi, Sao chép, SMS, Chat)
+ * - Tier 2: Compact single-line pruned rows with divider before destructive action
  */
 object FloatingGlassContextPopup {
 
@@ -46,31 +44,6 @@ object FloatingGlassContextPopup {
         val onClick: () -> Unit
     )
 
-    private fun solidGlassSurface(palette: UnifiedGlassTokens.Palette, radiusPx: Float): GradientDrawable {
-        val topCol = if (palette.isDark) Color.parseColor("#F5112624") else Color.parseColor("#F7F8FCFB")
-        val botCol = if (palette.isDark) Color.parseColor("#F70B1918") else Color.parseColor("#F9EEF4F6")
-        val strokeCol = if (palette.isDark) Color.argb(95, 148, 210, 198) else Color.argb(120, 255, 255, 255)
-        return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(topCol, botCol)).apply {
-            cornerRadius = radiusPx
-            setStroke(2, strokeCol)
-        }
-    }
-
-    private fun quickPillBg(palette: UnifiedGlassTokens.Palette, accent: Int, radiusPx: Float): GradientDrawable {
-        val base = if (palette.isDark) Color.parseColor("#E61A3432") else Color.parseColor("#EBF1F6F9")
-        val r = (Color.red(base) * 0.78f + Color.red(accent) * 0.22f).toInt().coerceIn(0, 255)
-        val g = (Color.green(base) * 0.78f + Color.green(accent) * 0.22f).toInt().coerceIn(0, 255)
-        val b = (Color.blue(base) * 0.78f + Color.blue(accent) * 0.22f).toInt().coerceIn(0, 255)
-        val fill = Color.argb(242, r, g, b)
-        val rim = Color.argb(85, Color.red(accent), Color.green(accent), Color.blue(accent))
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radiusPx
-            setColor(fill)
-            setStroke(2, rim)
-        }
-    }
-
     fun show(
         context: Context,
         palette: UnifiedGlassTokens.Palette,
@@ -87,7 +60,7 @@ object FloatingGlassContextPopup {
         val dialog = Dialog(context).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            window?.setDimAmount(if (palette.isDark) 0.56f else 0.34f)
+            window?.setDimAmount(if (palette.isDark) 0.62f else 0.36f)
             window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setCanceledOnTouchOutside(true)
         }
@@ -100,24 +73,29 @@ object FloatingGlassContextPopup {
             setOnClickListener { dialog.dismiss() }
         }
 
-        val popupWidth = minOf(dp(312f), dm.widthPixels - dp(28f))
+        val popupWidth = minOf(dp(294f), dm.widthPixels - dp(32f))
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), dp(12f), dp(12f), dp(10f))
-            background = solidGlassSurface(palette, dp(22f).toFloat())
-            elevation = dp(14f).toFloat()
+            setPadding(dp(11f), dp(11f), dp(11f), dp(9f))
+            background = UnifiedGlassTokens.glassCard(
+                palette = palette,
+                density = d,
+                radiusDp = 22f,
+                tintColor = if (palette.isDark) palette.bgMid else palette.surfaceTop,
+                tintStrength = 0.35f
+            )
+            elevation = dp(12f).toFloat()
             isClickable = true
             isFocusable = true
         }
 
-        // Header (Title + single-line concise subtitle)
         val headerBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(4f), dp(2f), dp(4f), dp(10f))
+            setPadding(dp(4f), dp(2f), dp(4f), dp(8f))
         }
         headerBox.addView(TextView(context).apply {
             text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
             maxLines = 1
@@ -126,7 +104,7 @@ object FloatingGlassContextPopup {
         if (!subtitle.isNullOrBlank()) {
             headerBox.addView(TextView(context).apply {
                 text = subtitle.replace("\n", " · ")
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTextColor(palette.textSecondary)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -135,24 +113,29 @@ object FloatingGlassContextPopup {
         }
         card.addView(headerBox)
 
-        // Tier 1: Horizontal 4-button quick action bar
         if (quickActions.isNotEmpty()) {
             val quickRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(9f) }
+                ).apply { bottomMargin = dp(8f) }
             }
             quickActions.forEachIndexed { idx, qa ->
                 val btn = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    setPadding(dp(4f), dp(9f), dp(4f), dp(8f))
+                    setPadding(dp(3f), dp(8f), dp(3f), dp(7f))
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (idx > 0) marginStart = dp(6f)
+                        if (idx > 0) marginStart = dp(5f)
                     }
-                    background = quickPillBg(palette, qa.accentColor, dp(15f).toFloat())
+                    background = UnifiedGlassTokens.glassCard(
+                        palette = palette,
+                        density = d,
+                        radiusDp = 14f,
+                        tintColor = qa.accentColor,
+                        tintStrength = 0.28f
+                    )
                     setOnClickListener {
                         dialog.dismiss()
                         qa.onClick()
@@ -165,11 +148,11 @@ object FloatingGlassContextPopup {
                         setColorFilter(qa.accentColor)
                         scaleType = ImageView.ScaleType.FIT_CENTER
                     },
-                    LinearLayout.LayoutParams(dp(18f), dp(18f)).apply { bottomMargin = dp(4f) }
+                    LinearLayout.LayoutParams(dp(17f), dp(17f)).apply { bottomMargin = dp(3f) }
                 )
                 btn.addView(TextView(context).apply {
                     text = qa.label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     setTextColor(palette.textPrimary)
                     gravity = Gravity.CENTER
@@ -181,7 +164,7 @@ object FloatingGlassContextPopup {
             card.addView(quickRow)
         }
 
-        val dividerColor = if (palette.isDark) Color.argb(56, 255, 255, 255) else Color.argb(38, 15, 23, 42)
+        val dividerColor = if (palette.isDark) Color.argb(46, 255, 255, 255) else Color.argb(32, 15, 23, 42)
         card.addView(View(context).apply {
             setBackgroundColor(dividerColor)
             layoutParams = LinearLayout.LayoutParams(
@@ -190,11 +173,10 @@ object FloatingGlassContextPopup {
             ).apply {
                 marginStart = dp(4f)
                 marginEnd = dp(4f)
-                bottomMargin = dp(4f)
+                bottomMargin = dp(3f)
             }
         })
 
-        // Tier 2: Compact single-line management rows
         val rowsHost = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -221,7 +203,7 @@ object FloatingGlassContextPopup {
             val rowView = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8f), dp(9f), dp(8f), dp(9f))
+                setPadding(dp(8f), dp(8.5f), dp(8f), dp(8.5f))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -238,11 +220,11 @@ object FloatingGlassContextPopup {
                     setColorFilter(rowTint)
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 },
-                LinearLayout.LayoutParams(dp(17f), dp(17f)).apply { marginEnd = dp(11f) }
+                LinearLayout.LayoutParams(dp(16f), dp(16f)).apply { marginEnd = dp(10f) }
             )
             rowView.addView(TextView(context).apply {
                 text = rowItem.title
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.create("sans-serif-medium", if (rowItem.isDestructive) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(rowTint)
                 maxLines = 1
@@ -251,7 +233,7 @@ object FloatingGlassContextPopup {
             rowsHost.addView(rowView)
         }
 
-        val maxListHeight = (dm.heightPixels * 0.42f).toInt()
+        val maxListHeight = (dm.heightPixels * 0.40f).toInt()
         val scrollWrap = object : ScrollView(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(
@@ -265,7 +247,6 @@ object FloatingGlassContextPopup {
         }
         card.addView(scrollWrap)
 
-        // Anchor placement with safe bounds so popup never clips off-screen or collides with dock
         val screenH = dm.heightPixels
         val lp = FrameLayout.LayoutParams(popupWidth, FrameLayout.LayoutParams.WRAP_CONTENT)
         var openUpward = false
@@ -280,11 +261,11 @@ object FloatingGlassContextPopup {
             lp.gravity = Gravity.CENTER_HORIZONTAL or if (openUpward) Gravity.BOTTOM else Gravity.TOP
             if (openUpward) {
                 val safeMinBottom = dp(104f)
-                val safeMaxBottom = (screenH - dp(390f)).coerceAtLeast(safeMinBottom)
+                val safeMaxBottom = (screenH - dp(360f)).coerceAtLeast(safeMinBottom)
                 lp.bottomMargin = (screenH - anchorTop + dp(8f)).coerceIn(safeMinBottom, safeMaxBottom)
             } else {
                 val safeMinTop = dp(68f)
-                val safeMaxTop = (screenH - dp(430f)).coerceAtLeast(safeMinTop)
+                val safeMaxTop = (screenH - dp(400f)).coerceAtLeast(safeMinTop)
                 lp.topMargin = (anchorBottom + dp(8f)).coerceIn(safeMinTop, safeMaxTop)
             }
         } else {

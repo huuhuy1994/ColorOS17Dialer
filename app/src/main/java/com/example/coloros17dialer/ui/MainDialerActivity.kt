@@ -1740,144 +1740,12 @@ class MainDialerActivity : AppCompatActivity() {
             append(item.assessment.displayNumber)
             append(" · ")
             append(item.assessment.carrierName)
-            if (item.assessment.riskScore >= 45) append(" · Rủi ro ${item.assessment.riskScore}/100")
-            if (rememberedSim != null) append(" · Nhớ SIM ${rememberedSim + 1}")
-            if (group.count > 1) append(" · ${group.count} cuộc gọi liên tiếp")
-            if (savedNote.isNotEmpty()) {
-                append('\n')
-                append("Ghi chú: $savedNote")
-            }
+            if (group.count > 1) append(" (${group.count})")
+            if (savedNote.isNotEmpty()) append(" · $savedNote")
         }
 
         val simAccounts = repo.getSimPhoneAccounts()
-        val hasPoster = ContactPosterStore.hasPoster(this, norm)
-        val sheetActions = mutableListOf<LiquidGlassBottomSheet.ActionRow>()
-        sheetActions.add(
-            LiquidGlassBottomSheet.ActionRow(
-                iconRes = R.drawable.ic_phone_filled,
-                title = if (rememberedSim != null) "Gọi lại ngay (SIM ${rememberedSim + 1})" else "Gọi lại ngay",
-                accentColor = palette.accentEmerald
-            ) { repo.placeCall(item.number) }
-        )
-        if (simAccounts.size >= 2) {
-            val altSlot = if ((rememberedSim ?: prefs.preferredSimSlot) == 0) 1 else 0
-            sheetActions.add(
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_sim_card,
-                    title = "Gọi & ghi nhớ bằng SIM ${altSlot + 1}",
-                    accentColor = palette.accentCobalt
-                ) { repo.placeCall(item.number, altSlot) }
-            )
-        }
-        sheetActions.add(
-            LiquidGlassBottomSheet.ActionRow(
-                iconRes = R.drawable.ic_copy_number,
-                title = "Sao chép số (${item.assessment.displayNumber})",
-                accentColor = palette.accentCobalt
-            ) { copyPhoneNumberToClipboard(item.number) }
-        )
-        sheetActions.add(
-            LiquidGlassBottomSheet.ActionRow(
-                iconRes = R.drawable.ic_edit_pen,
-                title = "Sửa số trước khi gọi"
-            ) { openNumberInKeypadForEdit(item.number) }
-        )
-        if (item.assessment.trustLevel != CallerTrustLevel.CONTACT) {
-            sheetActions.add(
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_person_add,
-                    title = "Lưu số vào Danh bạ",
-                    accentColor = palette.accentEmerald
-                ) { showCreateContactSheet(prefillPhone = item.number) }
-            )
-        }
-        sheetActions.add(
-            LiquidGlassBottomSheet.ActionRow(
-                iconRes = R.drawable.ic_history_detail,
-                title = "Xem toàn bộ lịch sử của số này"
-            ) { showNumberHistorySheet(item.cachedName ?: item.assessment.displayNumber, item.number) }
-        )
-        sheetActions.add(
-            LiquidGlassBottomSheet.ActionRow(
-                iconRes = R.drawable.ic_alarm_callback,
-                title = "Nhắc gọi lại (15p · 30p · 1h)",
-                accentColor = palette.accentAmber
-            ) { showCallBackReminderSheet(item.number, item.cachedName ?: item.assessment.displayNumber) }
-        )
-        sheetActions.add(
-            LiquidGlassBottomSheet.ActionRow(
-                iconRes = R.drawable.ic_poster_photo,
-                title = if (hasPoster) "Đổi / Xóa ảnh nền Contact Poster 3D" else "Đặt ảnh nền Contact Poster 3D",
-                accentColor = palette.accentEmerald
-            ) { showPosterOptionsSheet(norm, item.cachedName ?: item.assessment.displayNumber) }
-        )
-        sheetActions.addAll(
-            listOf(
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_chat_multi,
-                    title = "Mở Chat (${MultiMessengerLauncher.getAvailablePlatforms(this).joinToString(" · ") { it.label }})",
-                    accentColor = palette.accentCobalt
-                ) { showMultiMessengerSheet(item.cachedName ?: item.assessment.displayNumber, item.number) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_vip_crown,
-                    title = if (prefs.isVipNumber(norm)) "Gỡ khỏi Danh sách VIP vượt rào" else "Thêm vào VIP vượt rào (Luôn đổ chuông)",
-                    accentColor = palette.accentAmber
-                ) {
-                    if (norm.isNotEmpty()) {
-                        if (prefs.isVipNumber(norm)) {
-                            prefs.removeVipNumber(norm)
-                            Toast.makeText(this, "Đã gỡ khỏi VIP vượt rào", Toast.LENGTH_SHORT).show()
-                        } else {
-                            prefs.addVipNumber(norm)
-                            Toast.makeText(this, "Đã thêm vào Danh sách VIP vượt rào!", Toast.LENGTH_SHORT).show()
-                        }
-                        refreshDataAsync()
-                    }
-                },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_share_vcard,
-                    title = "Chia sẻ danh thiếp (vCard / Thẻ kính)"
-                ) { MultiMessengerLauncher.shareContactCard(this, item.cachedName ?: item.assessment.displayNumber, item.number, savedNote) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_sms_quick,
-                    title = "Nhắn tin SMS nhanh"
-                ) { ZaloLauncher.openSmsComposer(this, item.number) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_tag_label,
-                    title = "Gắn nhãn phân loại (Spam / Shipper / An toàn)",
-                    accentColor = palette.accentAmber
-                ) {
-                    startActivity(Intent(this, PostCallTagActivity::class.java).apply {
-                        putExtra("raw_number", item.number)
-                    })
-                },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_status_blocked,
-                    title = "Chặn số này vĩnh viễn",
-                    accentColor = palette.accentCoral
-                ) {
-                    if (norm.isNotEmpty()) {
-                        prefs.saveUserTag(norm, "Đã chặn thủ công", CallerTrustLevel.SCAM_BLOCKED)
-                        if (prefs.autoSyncSystemBlocked) SystemBlockedNumberSync.pushNumberToSystem(this, norm)
-                        Toast.makeText(this, "Đã chặn ${item.assessment.displayNumber}", Toast.LENGTH_SHORT).show()
-                        refreshDataAsync()
-                    }
-                },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_trash_delete,
-                    title = if (group.count > 1) "Xóa nhóm ${group.count} cuộc gọi khỏi nhật ký" else "Xóa cuộc gọi khỏi nhật ký",
-                    accentColor = palette.accentCoral
-                ) { deleteCallGroupNow(group) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_globe_lookup,
-                    title = "Tra cứu thông tin số trên Web"
-                ) {
-                    val query = Uri.encode("${item.assessment.displayNumber} là số gì lừa đảo")
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$query")))
-                }
-            )
-        )
-
+        val displayTitle = item.cachedName ?: item.assessment.displayNumber
         val quickCallActions = listOf(
             FloatingGlassContextPopup.QuickAction(
                 iconRes = R.drawable.ic_phone_filled,
@@ -1898,28 +1766,84 @@ class MainDialerActivity : AppCompatActivity() {
                 iconRes = R.drawable.ic_chat_multi,
                 label = "Chat",
                 accentColor = palette.accentCobalt
-            ) { showMultiMessengerSheet(item.cachedName ?: item.assessment.displayNumber, item.number) }
+            ) { showMultiMessengerSheet(displayTitle, item.number) }
         )
-        val menuRows = sheetActions.drop(1).map { act ->
-            val isDestr = act.accentColor == palette.accentCoral
-            FloatingGlassContextPopup.MenuRow(
-                iconRes = act.iconRes,
-                title = act.title,
-                accentColor = act.accentColor,
-                isDestructive = isDestr,
-                onClick = act.onClick
+
+        val menuRows = mutableListOf<FloatingGlassContextPopup.MenuRow>()
+        if (simAccounts.size >= 2) {
+            val altSlot = if ((rememberedSim ?: prefs.preferredSimSlot) == 0) 1 else 0
+            menuRows.add(
+                FloatingGlassContextPopup.MenuRow(
+                    iconRes = R.drawable.ic_sim_card,
+                    title = "Gọi bằng SIM ${altSlot + 1}",
+                    accentColor = palette.accentCobalt
+                ) { repo.placeCall(item.number, altSlot) }
             )
         }
+        menuRows.add(
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_edit_pen,
+                title = "Sửa số trước khi gọi"
+            ) { openNumberInKeypadForEdit(item.number) }
+        )
+        if (item.assessment.trustLevel != CallerTrustLevel.CONTACT) {
+            menuRows.add(
+                FloatingGlassContextPopup.MenuRow(
+                    iconRes = R.drawable.ic_person_add,
+                    title = "Lưu vào Danh bạ",
+                    accentColor = palette.accentEmerald
+                ) { showCreateContactSheet(prefillPhone = item.number) }
+            )
+        }
+        menuRows.add(
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_history_detail,
+                title = "Lịch sử cuộc gọi"
+            ) { showNumberHistorySheet(displayTitle, item.number) }
+        )
+        menuRows.add(
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_alarm_callback,
+                title = "Nhắc gọi lại",
+                accentColor = palette.accentAmber
+            ) { showCallBackReminderSheet(item.number, displayTitle) }
+        )
+        menuRows.add(
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_call_note,
+                title = if (savedNote.isNotEmpty()) "Sửa ghi chú" else "Thêm ghi chú"
+            ) { showQuickNoteOrTagSheet(group) }
+        )
+        menuRows.add(
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_poster_photo,
+                title = "Contact Poster 3D",
+                accentColor = palette.accentEmerald
+            ) { showPosterOptionsSheet(norm, displayTitle) }
+        )
+        menuRows.add(
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_list_block,
+                title = "Chặn số này",
+                isDestructive = true
+            ) {
+                if (norm.isNotEmpty()) {
+                    blockNumberEverywhere(norm, displayTitle, "Chặn từ Nhật ký")
+                }
+            }
+        )
+
         FloatingGlassContextPopup.show(
             context = this,
             palette = palette,
             anchorView = anchorView,
-            title = item.cachedName ?: item.assessment.displayNumber,
+            title = displayTitle,
             subtitle = subtitle,
             quickActions = quickCallActions,
             rows = menuRows
         )
     }
+
 
     // =========================================================================
     // TAB 1: 120Hz RECYCLERVIEW CONTACTS
@@ -2268,7 +2192,7 @@ class MainDialerActivity : AppCompatActivity() {
             key = "v40_breakthroughs",
             iconRes = R.drawable.ic_chart_shield,
             title = "Siêu tiện ích v5.0 (Heads-Up · Riêng tư · Poster)",
-            badgeText = "v5.3.1 Toàn diện",
+            badgeText = "v5.3.3 Đồng bộ",
             badgeColor = palette.accentEmerald
         ) { content ->
             content.addView(buildGlassToggleCard(
@@ -3369,7 +3293,7 @@ class MainDialerActivity : AppCompatActivity() {
         card.addView(backupRow)
 
         val tvUpdate = TextView(this).apply {
-            text = "Kiểm tra cập nhật APK (v5.3.1)"
+            text = "Kiểm tra cập nhật APK (v5.3.3)"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.accentEmerald)
@@ -3406,7 +3330,7 @@ class MainDialerActivity : AppCompatActivity() {
                             tvUpdate.text = "Đang dùng bản mới nhất (${rel.tagName})"
                         }
                     }.onFailure {
-                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.3.1)"
+                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.3.3)"
                         Toast.makeText(this@MainDialerActivity, "Chưa có bản Release mới trên GitHub.", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -3422,10 +3346,7 @@ class MainDialerActivity : AppCompatActivity() {
             append(contact.phoneNumber)
             append(" · ")
             append(VietnamesePhoneClassifier.detectVietnameseCarrier(contact.normalizedNumber))
-            if (savedNote.isNotEmpty()) {
-                append('\n')
-                append("Ghi chú: $savedNote")
-            }
+            if (savedNote.isNotEmpty()) append(" · $savedNote")
         }
         val contactQuick = listOf(
             FloatingGlassContextPopup.QuickAction(
@@ -3449,114 +3370,79 @@ class MainDialerActivity : AppCompatActivity() {
                 accentColor = palette.accentCobalt
             ) { showMultiMessengerSheet(contact.name, contact.normalizedNumber) }
         )
-        val contactAllRows = listOf(
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_phone_filled,
-                    title = "Gọi ngay",
-                    accentColor = palette.accentEmerald
-                ) { repo.placeCall(contact.normalizedNumber) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_copy_number,
-                    title = "Sao chép số điện thoại",
-                    accentColor = palette.accentCobalt
-                ) { copyPhoneNumberToClipboard(contact.phoneNumber) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_edit_pen,
-                    title = "Sửa số trước khi gọi"
-                ) { openNumberInKeypadForEdit(contact.normalizedNumber) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_chat_multi,
-                    title = "Mở Chat (${MultiMessengerLauncher.getAvailablePlatforms(this).joinToString(" · ") { it.label }})",
-                    accentColor = palette.accentCobalt
-                ) { showMultiMessengerSheet(contact.name, contact.normalizedNumber) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_sms_quick,
-                    title = "Nhắn tin SMS"
-                ) { ZaloLauncher.openSmsComposer(this, contact.normalizedNumber) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_star_filled,
-                    title = if (contact.isStarred) "Bỏ Yêu thích (★)" else "Đánh dấu Yêu thích (★ Ghim lên đầu)",
-                    accentColor = palette.accentAmber
-                ) {
-                    ioExecutor.execute {
-                        val ok = ContactMaintenanceEngine.setContactStarred(this@MainDialerActivity, contact.id, !contact.isStarred)
-                        runOnUiThread {
-                            if (ok) {
-                                Toast.makeText(
-                                    this@MainDialerActivity,
-                                    if (!contact.isStarred) "Đã ghim ${contact.name} lên mục Yêu thích" else "Đã bỏ Yêu thích ${contact.name}",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                refreshDataAsync()
-                            } else {
-                                Toast.makeText(this@MainDialerActivity, "Cần quyền Ghi Danh bạ để cập nhật.", Toast.LENGTH_SHORT).show()
-                            }
+        val isVip = prefs.isVipNumber(contact.normalizedNumber)
+        val contactRows = listOf(
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_edit_pen,
+                title = "Sửa tên / số liên hệ"
+            ) { showEditContactSheet(contact) },
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_star_filled,
+                title = if (contact.isStarred) "Bỏ Yêu thích (★)" else "Ghim Yêu thích (★)",
+                accentColor = palette.accentAmber
+            ) {
+                ioExecutor.execute {
+                    val ok = ContactMaintenanceEngine.setContactStarred(this@MainDialerActivity, contact.id, !contact.isStarred)
+                    runOnUiThread {
+                        if (ok) {
+                            Toast.makeText(
+                                this@MainDialerActivity,
+                                if (!contact.isStarred) "Đã ghim Yêu thích ${contact.name}" else "Đã bỏ Yêu thích ${contact.name}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            refreshDataAsync()
+                        } else {
+                            Toast.makeText(this@MainDialerActivity, "Cần quyền Ghi Danh bạ.", Toast.LENGTH_SHORT).show()
                         }
                     }
-                },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_history_detail,
-                    title = "Xem lịch sử gọi với ${contact.name}"
-                ) { showNumberHistorySheet(contact.name, contact.normalizedNumber) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_call_note,
-                    title = if (savedNote.isNotEmpty()) "Sửa ghi chú liên hệ" else "Thêm ghi chú hiển thị khi gọi đến"
-                ) {
-                    LiquidGlassBottomSheet.showTextInput(
-                        context = this,
-                        palette = palette,
-                        title = "Ghi chú · ${contact.name}",
-                        subtitle = "Tự hiện ngay dưới tên người gọi trước khi bạn nhấc máy",
-                        hint = "Nhập ghi chú ngắn...",
-                        initialText = savedNote,
-                        confirmLabel = "Lưu ghi chú"
-                    ) { text ->
-                        prefs.saveCallNote(contact.normalizedNumber, text.trim())
-                        Toast.makeText(this, "Đã lưu ghi chú cho ${contact.name}", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_vip_crown,
-                    title = if (prefs.isVipNumber(contact.normalizedNumber)) "Gỡ khỏi Danh sách VIP vượt rào" else "Thêm vào VIP vượt rào (Luôn đổ chuông)",
-                    accentColor = palette.accentAmber
-                ) {
-                    if (prefs.isVipNumber(contact.normalizedNumber)) {
-                        prefs.removeVipNumber(contact.normalizedNumber)
-                        Toast.makeText(this, "Đã gỡ ${contact.name} khỏi VIP", Toast.LENGTH_SHORT).show()
-                    } else {
-                        prefs.addVipNumber(contact.normalizedNumber)
-                        Toast.makeText(this, "Đã thêm ${contact.name} vào VIP vượt rào!", Toast.LENGTH_SHORT).show()
-                    }
-                    rebuildShieldPageOnly()
-                },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_poster_photo,
-                    title = if (ContactPosterStore.hasPoster(this, contact.normalizedNumber)) {
-                        "Đổi / Xóa ảnh nền Contact Poster 3D"
-                    } else {
-                        "Đặt ảnh nền Contact Poster 3D"
-                    },
-                    accentColor = palette.accentEmerald
-                ) { showPosterOptionsSheet(contact.normalizedNumber, contact.name) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_speed_dial,
-                    title = "Gán vào phím Quay số nhanh (2–9)",
-                    accentColor = palette.accentAmber
-                ) { showPickDigitForContactSheet(contact) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_share_vcard,
-                    title = "Chia sẻ danh thiếp (vCard)"
-                ) { MultiMessengerLauncher.shareContactCard(this, contact.name, contact.phoneNumber, savedNote) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_edit_pen,
-                    title = "Chỉnh sửa tên / số liên hệ"
-                ) { showEditContactSheet(contact) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_trash_delete,
-                    title = "Xóa liên hệ khỏi Danh bạ",
-                    accentColor = palette.accentCoral
-                ) { showConfirmDeleteContactSheet(contact) }
-            )
+                }
+            },
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_history_detail,
+                title = "Lịch sử cuộc gọi"
+            ) { showNumberHistorySheet(contact.name, contact.normalizedNumber) },
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_call_note,
+                title = if (savedNote.isNotEmpty()) "Sửa ghi chú" else "Thêm ghi chú"
+            ) {
+                LiquidGlassBottomSheet.showTextInput(
+                    context = this,
+                    palette = palette,
+                    title = "Ghi chú · ${contact.name}",
+                    subtitle = "Hiện ngay dưới tên người gọi khi đổ chuông",
+                    hint = "Nhập ghi chú ngắn...",
+                    initialText = savedNote,
+                    confirmLabel = "Lưu"
+                ) { text ->
+                    prefs.saveCallNote(contact.normalizedNumber, text.trim())
+                    Toast.makeText(this, "Đã lưu ghi chú cho ${contact.name}", Toast.LENGTH_SHORT).show()
+                }
+            },
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_vip_crown,
+                title = if (isVip) "Gỡ VIP vượt rào" else "Thêm VIP vượt rào",
+                accentColor = palette.accentAmber
+            ) {
+                if (isVip) {
+                    prefs.removeVipNumber(contact.normalizedNumber)
+                    Toast.makeText(this, "Đã gỡ ${contact.name} khỏi VIP", Toast.LENGTH_SHORT).show()
+                } else {
+                    prefs.addVipNumber(contact.normalizedNumber)
+                    Toast.makeText(this, "Đã thêm ${contact.name} vào VIP", Toast.LENGTH_SHORT).show()
+                }
+                rebuildShieldPageOnly()
+            },
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_poster_photo,
+                title = "Contact Poster 3D",
+                accentColor = palette.accentEmerald
+            ) { showPosterOptionsSheet(contact.normalizedNumber, contact.name) },
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_trash_delete,
+                title = "Xóa liên hệ",
+                isDestructive = true
+            ) { showConfirmDeleteContactSheet(contact) }
+        )
         FloatingGlassContextPopup.show(
             context = this,
             palette = palette,
@@ -3564,17 +3450,10 @@ class MainDialerActivity : AppCompatActivity() {
             title = contact.name,
             subtitle = sub,
             quickActions = contactQuick,
-            rows = contactAllRows.drop(4).map { act ->
-                FloatingGlassContextPopup.MenuRow(
-                    iconRes = act.iconRes,
-                    title = act.title,
-                    accentColor = act.accentColor,
-                    isDestructive = act.accentColor == palette.accentCoral,
-                    onClick = act.onClick
-                )
-            }
+            rows = contactRows
         )
     }
+
 
     private fun showPickDigitForContactSheet(contact: ContactItem) {
         val rows = (2..9).map { digit ->
