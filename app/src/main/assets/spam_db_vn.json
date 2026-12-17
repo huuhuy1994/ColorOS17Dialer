@@ -1,31 +1,23 @@
 {
-  "version": "2026.12.15",
-  "updated_at": "2026-12-15",
+  "version": "2026.12.17",
+  "updated_at": "2026-12-17",
   "description": "Kho dữ liệu đầu số xác minh (Giao vận, Ngân hàng, Tiện ích) và đầu số spam/telesales tại Việt Nam cho ColorOS 17 Dialer.",
   "verified_utilities": [
     {
-      "prefix": "19001221",
-      "label": "Shopee Express · Giao hàng"
+      "prefix": "02871087108",
+      "label": "Grab Việt Nam · Hỗ trợ"
+    },
+    {
+      "prefix": "02471087108",
+      "label": "Grab Hà Nội · Hỗ trợ"
+    },
+    {
+      "prefix": "02838247247",
+      "label": "ACB · Hỗ trợ thẻ 24/7"
     },
     {
       "prefix": "1900636677",
       "label": "Giao Hàng Nhanh (GHN)"
-    },
-    {
-      "prefix": "19006092",
-      "label": "Giao Hàng Tiết Kiệm (GHTK)"
-    },
-    {
-      "prefix": "18006092",
-      "label": "Giao Hàng Tiết Kiệm (GHTK)"
-    },
-    {
-      "prefix": "19001088",
-      "label": "J&T Express · Giao hàng"
-    },
-    {
-      "prefix": "19008095",
-      "label": "Viettel Post · Giao hàng"
     },
     {
       "prefix": "1900545481",
@@ -36,24 +28,8 @@
       "label": "Ninja Van · Giao hàng"
     },
     {
-      "prefix": "19001031",
-      "label": "BEST Express · Giao hàng"
-    },
-    {
-      "prefix": "19006509",
-      "label": "Lazada Express (LEX)"
-    },
-    {
       "prefix": "1900545411",
       "label": "Ahamove · Giao hàng siêu tốc"
-    },
-    {
-      "prefix": "02871087108",
-      "label": "Grab Việt Nam · Hỗ trợ"
-    },
-    {
-      "prefix": "02471087108",
-      "label": "Grab Hà Nội · Hỗ trợ"
     },
     {
       "prefix": "1900232345",
@@ -72,10 +48,6 @@
       "label": "MB Bank · CSKH"
     },
     {
-      "prefix": "19009247",
-      "label": "BIDV · CSKH"
-    },
-    {
       "prefix": "1900558868",
       "label": "VietinBank · CSKH"
     },
@@ -86,10 +58,6 @@
     {
       "prefix": "1900545486",
       "label": "ACB · CSKH"
-    },
-    {
-      "prefix": "02838247247",
-      "label": "ACB · Hỗ trợ thẻ 24/7"
     },
     {
       "prefix": "1900545415",
@@ -104,24 +72,8 @@
       "label": "Sacombank · CSKH"
     },
     {
-      "prefix": "18008180",
-      "label": "VIB · CSKH"
-    },
-    {
-      "prefix": "19006060",
-      "label": "HDBank · CSKH"
-    },
-    {
       "prefix": "1800588856",
       "label": "SHB · CSKH"
-    },
-    {
-      "prefix": "18006678",
-      "label": "OCB · CSKH"
-    },
-    {
-      "prefix": "19006083",
-      "label": "MSB · CSKH"
     },
     {
       "prefix": "1900555587",
@@ -138,6 +90,58 @@
     {
       "prefix": "1900555577",
       "label": "VNPAY · CSKH"
+    },
+    {
+      "prefix": "1900545454",
+      "label": "EVN TP.HCM · Điện lực"
+    },
+    {
+      "prefix": "19001221",
+      "label": "Shopee Express · Giao hàng"
+    },
+    {
+      "prefix": "19006092",
+      "label": "Giao Hàng Tiết Kiệm (GHTK)"
+    },
+    {
+      "prefix": "18006092",
+      "label": "Giao Hàng Tiết Kiệm (GHTK)"
+    },
+    {
+      "prefix": "19001088",
+      "label": "J&T Express · Giao hàng"
+    },
+    {
+      "prefix": "19008095",
+      "label": "Viettel Post · Giao hàng"
+    },
+    {
+      "prefix": "19001031",
+      "label": "BEST Express · Giao hàng"
+    },
+    {
+      "prefix": "19006509",
+      "label": "Lazada Express (LEX)"
+    },
+    {
+      "prefix": "19009247",
+      "label": "BIDV · CSKH"
+    },
+    {
+      "prefix": "18008180",
+      "label": "VIB · CSKH"
+    },
+    {
+      "prefix": "19006060",
+      "label": "HDBank · CSKH"
+    },
+    {
+      "prefix": "18006678",
+      "label": "OCB · CSKH"
+    },
+    {
+      "prefix": "19006083",
+      "label": "MSB · CSKH"
     },
     {
       "prefix": "18008098",
@@ -176,10 +180,6 @@
       "label": "EVN Hà Nội · Điện lực"
     },
     {
-      "prefix": "1900545454",
-      "label": "EVN TP.HCM · Điện lực"
-    },
-    {
       "prefix": "19006769",
       "label": "EVN Miền Bắc · Điện lực"
     },
@@ -189,6 +189,16 @@
     }
   ],
   "spam_prefixes": [
+    {
+      "prefix": "0236730",
+      "label": "Tiếp thị · Đà Nẵng",
+      "severity": "warn"
+    },
+    {
+      "prefix": "0225730",
+      "label": "Tiếp thị · Hải Phòng",
+      "severity": "warn"
+    },
     {
       "prefix": "024888",
       "label": "Tổng đài tự động · Telesales",
@@ -267,16 +277,6 @@
     {
       "prefix": "028666",
       "label": "Telesales · Quảng cáo dự án",
-      "severity": "warn"
-    },
-    {
-      "prefix": "0236730",
-      "label": "Tiếp thị · Đà Nẵng",
-      "severity": "warn"
-    },
-    {
-      "prefix": "0225730",
-      "label": "Tiếp thị · Hải Phòng",
       "severity": "warn"
     }
   ],
