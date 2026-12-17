@@ -24,7 +24,7 @@ import com.example.coloros17dialer.ui.glass.UnifiedGlassTokens
 class CallLogAdapter(
     private val context: Context,
     private var palette: UnifiedGlassTokens.Palette,
-    private val onRowClick: (GroupedRecentCall) -> Unit,
+    private val onRowClick: (GroupedRecentCall, View) -> Unit,
     private val onCallClick: (String) -> Unit
 ) : RecyclerView.Adapter<CallLogAdapter.CallHolder>() {
 
@@ -188,7 +188,7 @@ class CallLogAdapter(
         )
         h.metaTv.text = "$relTime · ${item.simSlotLabel}"
 
-        h.root.setOnClickListener { onRowClick(group) }
+        h.root.setOnClickListener { onRowClick(group, h.root) }
         h.callBtn.setOnClickListener { onCallClick(item.number) }
     }
 
@@ -201,7 +201,7 @@ class ContactsAdapter(
     private val context: Context,
     private var palette: UnifiedGlassTokens.Palette,
     private val onTapCall: (ContactItem) -> Unit,
-    private val onLongPressActions: (ContactItem) -> Unit
+    private val onLongPressActions: (ContactItem, View) -> Unit
 ) : RecyclerView.Adapter<ContactsAdapter.ContactHolder>() {
 
     private var items: List<ContactItem> = emptyList()
@@ -323,9 +323,9 @@ class ContactsAdapter(
         h.nameTv.text = c.name
         h.phoneTv.text = c.phoneNumber
 
-        h.root.setOnClickListener { onLongPressActions(c) }
+        h.root.setOnClickListener { onLongPressActions(c, h.root) }
         h.root.setOnLongClickListener {
-            onLongPressActions(c)
+            onLongPressActions(c, h.root)
             true
         }
         h.callBtn.setOnClickListener { onTapCall(c) }

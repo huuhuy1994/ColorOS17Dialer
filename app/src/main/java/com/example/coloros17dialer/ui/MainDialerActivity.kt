@@ -84,6 +84,7 @@ import com.example.coloros17dialer.ui.adapter.CallLogAdapter
 import com.example.coloros17dialer.ui.adapter.CallLogSwipeHelper
 import com.example.coloros17dialer.ui.adapter.ContactsAdapter
 import com.example.coloros17dialer.service.CallSessionBus
+import com.example.coloros17dialer.ui.glass.FloatingGlassContextPopup
 import com.example.coloros17dialer.ui.glass.FloatingGlassDockView
 import com.example.coloros17dialer.widget.SlateGlassDialerWidgetProvider
 import com.example.coloros17dialer.ui.glass.LiquidGlassBottomSheet
@@ -1253,9 +1254,9 @@ class MainDialerActivity : AppCompatActivity() {
         val adapter = CallLogAdapter(
             context = this,
             palette = palette,
-            onRowClick = { grp ->
+            onRowClick = { grp, anchor ->
                 triggerHaptic()
-                showCallActionsSheet(grp)
+                showCallActionsSheet(grp, anchor)
             },
             onCallClick = { num ->
                 triggerHaptic()
@@ -1730,7 +1731,7 @@ class MainDialerActivity : AppCompatActivity() {
         recentEmptyTv?.visibility = if (grouped.isEmpty()) View.VISIBLE else View.GONE
     }
 
-    private fun showCallActionsSheet(group: GroupedRecentCall) {
+    private fun showCallActionsSheet(group: GroupedRecentCall, anchorView: View? = null) {
         val item = group.primary
         val norm = item.assessment.normalizedNumber
         val savedNote = if (norm.isNotEmpty()) prefs.getCallNote(norm) else ""
@@ -1877,12 +1878,46 @@ class MainDialerActivity : AppCompatActivity() {
             )
         )
 
-        LiquidGlassBottomSheet.showActions(
+        val quickCallActions = listOf(
+            FloatingGlassContextPopup.QuickAction(
+                iconRes = R.drawable.ic_phone_filled,
+                label = if (rememberedSim != null) "Gọi S${rememberedSim + 1}" else "Gọi",
+                accentColor = palette.accentEmerald
+            ) { repo.placeCall(item.number) },
+            FloatingGlassContextPopup.QuickAction(
+                iconRes = R.drawable.ic_copy_number,
+                label = "Sao chép",
+                accentColor = palette.accentCobalt
+            ) { copyPhoneNumberToClipboard(item.number) },
+            FloatingGlassContextPopup.QuickAction(
+                iconRes = R.drawable.ic_sms_quick,
+                label = "SMS",
+                accentColor = palette.accentAmber
+            ) { ZaloLauncher.openSmsComposer(this, item.number) },
+            FloatingGlassContextPopup.QuickAction(
+                iconRes = R.drawable.ic_chat_multi,
+                label = "Chat",
+                accentColor = palette.accentCobalt
+            ) { showMultiMessengerSheet(item.cachedName ?: item.assessment.displayNumber, item.number) }
+        )
+        val menuRows = sheetActions.drop(1).map { act ->
+            val isDestr = act.accentColor == palette.accentCoral
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = act.iconRes,
+                title = act.title,
+                accentColor = act.accentColor,
+                isDestructive = isDestr,
+                onClick = act.onClick
+            )
+        }
+        FloatingGlassContextPopup.show(
             context = this,
             palette = palette,
+            anchorView = anchorView,
             title = item.cachedName ?: item.assessment.displayNumber,
             subtitle = subtitle,
-            actions = sheetActions
+            quickActions = quickCallActions,
+            rows = menuRows
         )
     }
 
@@ -1981,9 +2016,9 @@ class MainDialerActivity : AppCompatActivity() {
                 triggerHaptic()
                 repo.placeCall(c.normalizedNumber)
             },
-            onLongPressActions = { c ->
+            onLongPressActions = { c, anchor ->
                 triggerHaptic()
-                showContactActionsSheet(c)
+                showContactActionsSheet(c, anchor)
             }
         )
         rv.adapter = adapter
@@ -2233,7 +2268,7 @@ class MainDialerActivity : AppCompatActivity() {
             key = "v40_breakthroughs",
             iconRes = R.drawable.ic_chart_shield,
             title = "Siêu tiện ích v5.0 (Heads-Up · Riêng tư · Poster)",
-            badgeText = "v5.2 Toàn diện",
+            badgeText = "v5.3 Toàn diện",
             badgeColor = palette.accentEmerald
         ) { content ->
             content.addView(buildGlassToggleCard(
@@ -3334,7 +3369,7 @@ class MainDialerActivity : AppCompatActivity() {
         card.addView(backupRow)
 
         val tvUpdate = TextView(this).apply {
-            text = "Kiểm tra cập nhật APK (v5.2.0)"
+            text = "Kiểm tra cập nhật APK (v5.3.0)"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.accentEmerald)
@@ -3371,7 +3406,7 @@ class MainDialerActivity : AppCompatActivity() {
                             tvUpdate.text = "Đang dùng bản mới nhất (${rel.tagName})"
                         }
                     }.onFailure {
-                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.2.0)"
+                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.3.0)"
                         Toast.makeText(this@MainDialerActivity, "Chưa có bản Release mới trên GitHub.", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -3381,7 +3416,7 @@ class MainDialerActivity : AppCompatActivity() {
         return card
     }
 
-    private fun showContactActionsSheet(contact: ContactItem) {
+    private fun showContactActionsSheet(contact: ContactItem, anchorView: View? = null) {
         val savedNote = prefs.getCallNote(contact.normalizedNumber)
         val sub = buildString {
             append(contact.phoneNumber)
@@ -3392,12 +3427,29 @@ class MainDialerActivity : AppCompatActivity() {
                 append("Ghi chú: $savedNote")
             }
         }
-        LiquidGlassBottomSheet.showActions(
-            context = this,
-            palette = palette,
-            title = contact.name,
-            subtitle = sub,
-            actions = listOf(
+        val contactQuick = listOf(
+            FloatingGlassContextPopup.QuickAction(
+                iconRes = R.drawable.ic_phone_filled,
+                label = "Gọi",
+                accentColor = palette.accentEmerald
+            ) { repo.placeCall(contact.normalizedNumber) },
+            FloatingGlassContextPopup.QuickAction(
+                iconRes = R.drawable.ic_copy_number,
+                label = "Sao chép",
+                accentColor = palette.accentCobalt
+            ) { copyPhoneNumberToClipboard(contact.phoneNumber) },
+            FloatingGlassContextPopup.QuickAction(
+                iconRes = R.drawable.ic_sms_quick,
+                label = "SMS",
+                accentColor = palette.accentAmber
+            ) { ZaloLauncher.openSmsComposer(this, contact.normalizedNumber) },
+            FloatingGlassContextPopup.QuickAction(
+                iconRes = R.drawable.ic_chat_multi,
+                label = "Chat",
+                accentColor = palette.accentCobalt
+            ) { showMultiMessengerSheet(contact.name, contact.normalizedNumber) }
+        )
+        val contactAllRows = listOf(
                 LiquidGlassBottomSheet.ActionRow(
                     iconRes = R.drawable.ic_phone_filled,
                     title = "Gọi ngay",
@@ -3505,6 +3557,22 @@ class MainDialerActivity : AppCompatActivity() {
                     accentColor = palette.accentCoral
                 ) { showConfirmDeleteContactSheet(contact) }
             )
+        FloatingGlassContextPopup.show(
+            context = this,
+            palette = palette,
+            anchorView = anchorView,
+            title = contact.name,
+            subtitle = sub,
+            quickActions = contactQuick,
+            rows = contactAllRows.drop(4).map { act ->
+                FloatingGlassContextPopup.MenuRow(
+                    iconRes = act.iconRes,
+                    title = act.title,
+                    accentColor = act.accentColor,
+                    isDestructive = act.accentColor == palette.accentCoral,
+                    onClick = act.onClick
+                )
+            }
         )
     }
 
