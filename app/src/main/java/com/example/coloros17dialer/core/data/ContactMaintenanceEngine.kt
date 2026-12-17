@@ -1,6 +1,8 @@
 package com.example.coloros17dialer.core.data
 
 import android.content.ContentProviderOperation
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.provider.ContactsContract
 import com.example.coloros17dialer.core.model.ContactItem
@@ -119,6 +121,64 @@ object ContactMaintenanceEngine {
             res.firstOrNull()?.count ?: 0 > 0
         } catch (_: Throwable) {
             false
+        }
+    }
+
+    fun setContactStarred(context: Context, contactId: Long, starred: Boolean): Boolean {
+        return try {
+            val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
+            val cv = ContentValues().apply {
+                put(ContactsContract.Contacts.STARRED, if (starred) 1 else 0)
+            }
+            context.contentResolver.update(uri, cv, null, null) > 0
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun updateContactDisplayName(context: Context, contactId: Long, newName: String): Boolean {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return false
+        return try {
+            val ops = ArrayList<ContentProviderOperation>()
+            ops.add(
+                ContentProviderOperation.newUpdate(ContactsContract.Data.CONTENT_URI)
+                    .withSelection(
+                        "${ContactsContract.Data.CONTACT_ID}=? AND ${ContactsContract.Data.MIMETYPE}=?",
+                        arrayOf(
+                            contactId.toString(),
+                            ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
+                        )
+                    )
+                    .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, clean)
+                    .build()
+            )
+            val res = context.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+            (res.firstOrNull()?.count ?: 0) > 0
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun deleteContact(context: Context, contactId: Long): Boolean {
+        return try {
+            context.contentResolver.delete(
+                ContactsContract.RawContacts.CONTENT_URI,
+                "${ContactsContract.RawContacts.CONTACT_ID}=?",
+                arrayOf(contactId.toString())
+            ) > 0
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun formatDurationVi(durationSec: Long): String {
+        val s = durationSec.coerceAtLeast(0L)
+        return when {
+            s == 0L -> "Không kết nối"
+            s < 60L -> "${s}s"
+            s < 3600L -> "${s / 60}p ${s % 60}s"
+            else -> "${s / 3600}g ${(s % 3600) / 60}p"
         }
     }
 }

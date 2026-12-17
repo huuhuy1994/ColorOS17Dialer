@@ -142,6 +142,12 @@ enum class SwipeActionOption(
         swipeLabel = "Ghi chú",
         description = "Lưu ghi chú hoặc gắn nhãn phân loại số"
     ),
+    COPY_NUMBER(
+        id = "copy_number",
+        title = "Sao chép số",
+        swipeLabel = "Sao chép",
+        description = "Chép nhanh số điện thoại vào khay nhớ tạm"
+    ),
     NONE(
         id = "none",
         title = "Tắt (Không hành động)",

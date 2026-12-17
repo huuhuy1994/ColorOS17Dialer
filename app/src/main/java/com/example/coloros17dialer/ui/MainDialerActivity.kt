@@ -3,6 +3,7 @@ package com.example.coloros17dialer.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.role.RoleManager
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -21,6 +22,7 @@ import android.provider.CallLog
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.text.Editable
+import android.text.format.DateUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
@@ -1390,7 +1392,15 @@ class MainDialerActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             maxLines = 1
             visibility = View.GONE
-            setPadding(0, 0, 0, dp(4f))
+            setPadding(dp(12f), 0, dp(12f), dp(4f))
+            setOnLongClickListener {
+                val cur = dialedDigits.toString()
+                if (cur.isNotEmpty()) {
+                    triggerHaptic()
+                    copyPhoneNumberToClipboard(cur)
+                }
+                true
+            }
         }
         keypadDigitsTv = tvDigits
 
@@ -1480,10 +1490,20 @@ class MainDialerActivity : AppCompatActivity() {
                         VietnamesePhoneClassifier.normalizeNumber(raw)
                     )
                     matchPill.visibility = View.VISIBLE
-                    matchIcon.setImageResource(R.drawable.ic_shield_filled)
-                    matchIcon.setColorFilter(palette.textSecondary)
-                    matchText.text = carrier
-                    matchPill.setOnClickListener(null)
+                    if (raw.length >= 6) {
+                        matchIcon.setImageResource(R.drawable.ic_person_add)
+                        matchIcon.setColorFilter(palette.accentEmerald)
+                        matchText.text = "$carrier  ·  + Lưu danh bạ"
+                        matchPill.setOnClickListener {
+                            triggerHaptic()
+                            showCreateContactSheet(prefillPhone = raw)
+                        }
+                    } else {
+                        matchIcon.setImageResource(R.drawable.ic_shield_filled)
+                        matchIcon.setColorFilter(palette.textSecondary)
+                        matchText.text = carrier
+                        matchPill.setOnClickListener(null)
+                    }
                 }
             }
             applyRecentCallsFilter()
@@ -1748,6 +1768,34 @@ class MainDialerActivity : AppCompatActivity() {
                 ) { repo.placeCall(item.number, altSlot) }
             )
         }
+        sheetActions.add(
+            LiquidGlassBottomSheet.ActionRow(
+                iconRes = R.drawable.ic_copy_number,
+                title = "Sao chép số (${item.assessment.displayNumber})",
+                accentColor = palette.accentCobalt
+            ) { copyPhoneNumberToClipboard(item.number) }
+        )
+        sheetActions.add(
+            LiquidGlassBottomSheet.ActionRow(
+                iconRes = R.drawable.ic_edit_pen,
+                title = "Sửa số trước khi gọi"
+            ) { openNumberInKeypadForEdit(item.number) }
+        )
+        if (item.assessment.trustLevel != CallerTrustLevel.CONTACT) {
+            sheetActions.add(
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_person_add,
+                    title = "Lưu số vào Danh bạ",
+                    accentColor = palette.accentEmerald
+                ) { showCreateContactSheet(prefillPhone = item.number) }
+            )
+        }
+        sheetActions.add(
+            LiquidGlassBottomSheet.ActionRow(
+                iconRes = R.drawable.ic_history_detail,
+                title = "Xem toàn bộ lịch sử của số này"
+            ) { showNumberHistorySheet(item.cachedName ?: item.assessment.displayNumber, item.number) }
+        )
         sheetActions.add(
             LiquidGlassBottomSheet.ActionRow(
                 iconRes = R.drawable.ic_alarm_callback,
@@ -2185,12 +2233,12 @@ class MainDialerActivity : AppCompatActivity() {
             key = "v40_breakthroughs",
             iconRes = R.drawable.ic_chart_shield,
             title = "Siêu tiện ích v5.0 (Heads-Up · Riêng tư · Poster)",
-            badgeText = "v5.1 Toàn diện",
+            badgeText = "v5.2 Toàn diện",
             badgeColor = palette.accentEmerald
         ) { content ->
             content.addView(buildGlassToggleCard(
                 iconRes = R.drawable.ic_phone_filled,
-                title = "Vuốt ngang Nhật ký (Tùy chỉnh 9 chức năng)",
+                title = "Vuốt ngang Nhật ký (Tùy chỉnh 10 chức năng)",
                 subtitle = "Phải (→): ${prefs.swipeRightAction.title}  ·  Trái (←): ${prefs.swipeLeftAction.title}",
                 checked = prefs.swipeActionsEnabled
             ) { prefs.swipeActionsEnabled = it })
@@ -3286,7 +3334,7 @@ class MainDialerActivity : AppCompatActivity() {
         card.addView(backupRow)
 
         val tvUpdate = TextView(this).apply {
-            text = "Kiểm tra cập nhật APK (v5.1.1)"
+            text = "Kiểm tra cập nhật APK (v5.2.0)"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.accentEmerald)
@@ -3323,7 +3371,7 @@ class MainDialerActivity : AppCompatActivity() {
                             tvUpdate.text = "Đang dùng bản mới nhất (${rel.tagName})"
                         }
                     }.onFailure {
-                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.1.1)"
+                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.2.0)"
                         Toast.makeText(this@MainDialerActivity, "Chưa có bản Release mới trên GitHub.", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -3334,11 +3382,21 @@ class MainDialerActivity : AppCompatActivity() {
     }
 
     private fun showContactActionsSheet(contact: ContactItem) {
+        val savedNote = prefs.getCallNote(contact.normalizedNumber)
+        val sub = buildString {
+            append(contact.phoneNumber)
+            append(" · ")
+            append(VietnamesePhoneClassifier.detectVietnameseCarrier(contact.normalizedNumber))
+            if (savedNote.isNotEmpty()) {
+                append('\n')
+                append("Ghi chú: $savedNote")
+            }
+        }
         LiquidGlassBottomSheet.showActions(
             context = this,
             palette = palette,
             title = contact.name,
-            subtitle = contact.phoneNumber,
+            subtitle = sub,
             actions = listOf(
                 LiquidGlassBottomSheet.ActionRow(
                     iconRes = R.drawable.ic_phone_filled,
@@ -3346,10 +3404,65 @@ class MainDialerActivity : AppCompatActivity() {
                     accentColor = palette.accentEmerald
                 ) { repo.placeCall(contact.normalizedNumber) },
                 LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_copy_number,
+                    title = "Sao chép số điện thoại",
+                    accentColor = palette.accentCobalt
+                ) { copyPhoneNumberToClipboard(contact.phoneNumber) },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_edit_pen,
+                    title = "Sửa số trước khi gọi"
+                ) { openNumberInKeypadForEdit(contact.normalizedNumber) },
+                LiquidGlassBottomSheet.ActionRow(
                     iconRes = R.drawable.ic_chat_multi,
                     title = "Mở Chat (${MultiMessengerLauncher.getAvailablePlatforms(this).joinToString(" · ") { it.label }})",
                     accentColor = palette.accentCobalt
                 ) { showMultiMessengerSheet(contact.name, contact.normalizedNumber) },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_sms_quick,
+                    title = "Nhắn tin SMS"
+                ) { ZaloLauncher.openSmsComposer(this, contact.normalizedNumber) },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_star_filled,
+                    title = if (contact.isStarred) "Bỏ Yêu thích (★)" else "Đánh dấu Yêu thích (★ Ghim lên đầu)",
+                    accentColor = palette.accentAmber
+                ) {
+                    ioExecutor.execute {
+                        val ok = ContactMaintenanceEngine.setContactStarred(this@MainDialerActivity, contact.id, !contact.isStarred)
+                        runOnUiThread {
+                            if (ok) {
+                                Toast.makeText(
+                                    this@MainDialerActivity,
+                                    if (!contact.isStarred) "Đã ghim ${contact.name} lên mục Yêu thích" else "Đã bỏ Yêu thích ${contact.name}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                refreshDataAsync()
+                            } else {
+                                Toast.makeText(this@MainDialerActivity, "Cần quyền Ghi Danh bạ để cập nhật.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_history_detail,
+                    title = "Xem lịch sử gọi với ${contact.name}"
+                ) { showNumberHistorySheet(contact.name, contact.normalizedNumber) },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_call_note,
+                    title = if (savedNote.isNotEmpty()) "Sửa ghi chú liên hệ" else "Thêm ghi chú hiển thị khi gọi đến"
+                ) {
+                    LiquidGlassBottomSheet.showTextInput(
+                        context = this,
+                        palette = palette,
+                        title = "Ghi chú · ${contact.name}",
+                        subtitle = "Tự hiện ngay dưới tên người gọi trước khi bạn nhấc máy",
+                        hint = "Nhập ghi chú ngắn...",
+                        initialText = savedNote,
+                        confirmLabel = "Lưu ghi chú"
+                    ) { text ->
+                        prefs.saveCallNote(contact.normalizedNumber, text.trim())
+                        Toast.makeText(this, "Đã lưu ghi chú cho ${contact.name}", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 LiquidGlassBottomSheet.ActionRow(
                     iconRes = R.drawable.ic_vip_crown,
                     title = if (prefs.isVipNumber(contact.normalizedNumber)) "Gỡ khỏi Danh sách VIP vượt rào" else "Thêm vào VIP vượt rào (Luôn đổ chuông)",
@@ -3365,14 +3478,6 @@ class MainDialerActivity : AppCompatActivity() {
                     rebuildShieldPageOnly()
                 },
                 LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_share_vcard,
-                    title = "Chia sẻ danh thiếp (vCard)"
-                ) { MultiMessengerLauncher.shareContactCard(this, contact.name, contact.phoneNumber, prefs.getCallNote(contact.normalizedNumber)) },
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_sms_quick,
-                    title = "Nhắn tin SMS"
-                ) { ZaloLauncher.openSmsComposer(this, contact.normalizedNumber) },
-                LiquidGlassBottomSheet.ActionRow(
                     iconRes = R.drawable.ic_poster_photo,
                     title = if (ContactPosterStore.hasPoster(this, contact.normalizedNumber)) {
                         "Đổi / Xóa ảnh nền Contact Poster 3D"
@@ -3385,7 +3490,20 @@ class MainDialerActivity : AppCompatActivity() {
                     iconRes = R.drawable.ic_speed_dial,
                     title = "Gán vào phím Quay số nhanh (2–9)",
                     accentColor = palette.accentAmber
-                ) { showPickDigitForContactSheet(contact) }
+                ) { showPickDigitForContactSheet(contact) },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_share_vcard,
+                    title = "Chia sẻ danh thiếp (vCard)"
+                ) { MultiMessengerLauncher.shareContactCard(this, contact.name, contact.phoneNumber, savedNote) },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_edit_pen,
+                    title = "Chỉnh sửa tên / số liên hệ"
+                ) { showEditContactSheet(contact) },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_trash_delete,
+                    title = "Xóa liên hệ khỏi Danh bạ",
+                    accentColor = palette.accentCoral
+                ) { showConfirmDeleteContactSheet(contact) }
             )
         )
     }
@@ -3723,12 +3841,13 @@ class MainDialerActivity : AppCompatActivity() {
         )
     }
 
-    private fun showCreateContactSheet() {
+    private fun showCreateContactSheet(prefillPhone: String? = null) {
+        val initialPhone = prefillPhone?.takeIf { it.isNotBlank() } ?: dialedDigits.toString()
         LiquidGlassBottomSheet.showTextInput(
             context = this,
             palette = palette,
             title = "Tạo liên hệ mới (Bước 1/2)",
-            subtitle = "Nhập tên liên hệ cần lưu vào Danh bạ máy",
+            subtitle = if (initialPhone.isNotEmpty()) "Lưu số ${VietnamesePhoneClassifier.formatDisplayNumber(initialPhone)} vào Danh bạ" else "Nhập tên liên hệ cần lưu vào Danh bạ máy",
             hint = "Ví dụ: Nguyễn Minh Anh",
             confirmLabel = "Tiếp tục"
         ) { name ->
@@ -3740,7 +3859,7 @@ class MainDialerActivity : AppCompatActivity() {
                 title = "Số điện thoại của $cleanName (2/2)",
                 subtitle = "Lưu trực tiếp vào Danh bạ Android",
                 hint = "Ví dụ: 0987654321",
-                initialText = dialedDigits.toString(),
+                initialText = initialPhone,
                 numericOnly = true,
                 confirmLabel = "Lưu danh bạ"
             ) { phone ->
@@ -4011,6 +4130,7 @@ class MainDialerActivity : AppCompatActivity() {
             }
             SwipeActionOption.CALLBACK_REMINDER -> showCallBackReminderSheet(item.number, titleName)
             SwipeActionOption.NOTE_OR_TAG -> showQuickNoteOrTagSheet(group)
+            SwipeActionOption.COPY_NUMBER -> copyPhoneNumberToClipboard(item.number)
             SwipeActionOption.NONE -> Unit
         }
     }
@@ -4068,6 +4188,7 @@ class MainDialerActivity : AppCompatActivity() {
         SwipeActionOption.BLOCK_NOW -> R.drawable.ic_status_blocked
         SwipeActionOption.CALLBACK_REMINDER -> R.drawable.ic_alarm_callback
         SwipeActionOption.NOTE_OR_TAG -> R.drawable.ic_call_note
+        SwipeActionOption.COPY_NUMBER -> R.drawable.ic_copy_number
         SwipeActionOption.NONE -> R.drawable.ic_lock_privacy
     }
 
@@ -4077,6 +4198,7 @@ class MainDialerActivity : AppCompatActivity() {
         SwipeActionOption.DELETE_OPTIONS, SwipeActionOption.BLOCK_NOW -> palette.accentCoral
         SwipeActionOption.CALLBACK_REMINDER -> palette.accentAmber
         SwipeActionOption.NOTE_OR_TAG -> palette.accentEmerald
+        SwipeActionOption.COPY_NUMBER -> palette.accentEmerald
         SwipeActionOption.NONE -> palette.textMuted
     }
 
@@ -4105,6 +4227,207 @@ class MainDialerActivity : AppCompatActivity() {
             title = "Chọn chức năng · $dirLabel",
             subtitle = "Đang dùng: ${current.title} (${current.description})",
             actions = actions
+        )
+    }
+
+    private fun copyPhoneNumberToClipboard(rawNumber: String) {
+        val norm = VietnamesePhoneClassifier.normalizeNumber(rawNumber).ifEmpty { rawNumber.trim() }
+        if (norm.isEmpty()) return
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("Số điện thoại", norm))
+            Toast.makeText(
+                this,
+                "Đã sao chép: ${VietnamesePhoneClassifier.formatDisplayNumber(norm)}",
+                Toast.LENGTH_SHORT
+            ).show()
+        } catch (_: Throwable) {
+            Toast.makeText(this, "Không thể sao chép số điện thoại.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openNumberInKeypadForEdit(rawNumber: String) {
+        val clean = rawNumber.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+        if (clean.isEmpty()) return
+        dialedDigits.clear().append(clean)
+        if (currentTab != 0) {
+            switchToTab(0, animate = true)
+        }
+        keypadRefreshFn?.invoke()
+        setKeypadOpen(true, animate = true)
+    }
+
+    private fun showNumberHistorySheet(displayName: String, rawNumber: String) {
+        val norm = VietnamesePhoneClassifier.normalizeNumber(rawNumber)
+        val tail = norm.takeLast(minOf(9, norm.length))
+        val matching = cachedRecentCalls.filter { c ->
+            val cn = c.assessment.normalizedNumber
+            cn == norm || (tail.length >= 6 && cn.endsWith(tail))
+        }
+        val actions = mutableListOf<LiquidGlassBottomSheet.ActionRow>()
+        if (matching.isEmpty()) {
+            actions.add(
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_history_detail,
+                    title = "Chưa có lịch sử cuộc gọi nào gần đây"
+                ) {}
+            )
+        } else {
+            for (c in matching.take(18)) {
+                val typeStr = when (c.callType) {
+                    CallLog.Calls.MISSED_TYPE -> "Cuộc gọi nhỡ"
+                    CallLog.Calls.OUTGOING_TYPE -> "Gọi đi"
+                    CallLog.Calls.BLOCKED_TYPE -> "Đã chặn"
+                    else -> "Gọi đến"
+                }
+                val rel = DateUtils.getRelativeTimeSpanString(
+                    c.timestampMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
+                )
+                val durStr = ContactMaintenanceEngine.formatDurationVi(c.durationSec)
+                val accent = when (c.callType) {
+                    CallLog.Calls.MISSED_TYPE, CallLog.Calls.BLOCKED_TYPE -> palette.accentCoral
+                    CallLog.Calls.OUTGOING_TYPE -> palette.accentEmerald
+                    else -> palette.accentCobalt
+                }
+                actions.add(
+                    LiquidGlassBottomSheet.ActionRow(
+                        iconRes = R.drawable.ic_history_detail,
+                        title = "$typeStr · $rel · $durStr (${c.simSlotLabel})",
+                        accentColor = accent
+                    ) { repo.placeCall(rawNumber) }
+                )
+            }
+            actions.add(
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_trash_delete,
+                    title = "Xóa toàn bộ ${matching.size} cuộc gọi của số này",
+                    accentColor = palette.accentCoral
+                ) {
+                    val ids = matching.map { it.id }
+                    val idSet = ids.toSet()
+                    cachedRecentCalls = cachedRecentCalls.filterNot { it.id in idSet }
+                    applyRecentCallsFilter()
+                    ioExecutor.execute {
+                        val del = repo.deleteCallLogIds(ids)
+                        runOnUiThread {
+                            Toast.makeText(
+                                this@MainDialerActivity,
+                                if (del > 0) "Đã xóa $del cuộc gọi của $displayName" else "Không thể xóa nhật ký cuộc gọi.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            refreshDataAsync()
+                        }
+                    }
+                }
+            )
+        }
+        LiquidGlassBottomSheet.showActions(
+            context = this,
+            palette = palette,
+            title = "Lịch sử gọi · $displayName",
+            subtitle = "${VietnamesePhoneClassifier.formatDisplayNumber(rawNumber)} · ${matching.size} cuộc gọi gần nhất",
+            actions = actions
+        )
+    }
+
+    private fun showEditContactSheet(contact: ContactItem) {
+        LiquidGlassBottomSheet.showActions(
+            context = this,
+            palette = palette,
+            title = "Chỉnh sửa · ${contact.name}",
+            subtitle = contact.phoneNumber,
+            actions = listOf(
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_edit_pen,
+                    title = "Đổi tên liên hệ",
+                    accentColor = palette.accentEmerald
+                ) {
+                    LiquidGlassBottomSheet.showTextInput(
+                        context = this,
+                        palette = palette,
+                        title = "Đổi tên liên hệ",
+                        subtitle = "Cập nhật trực tiếp vào Danh bạ Android",
+                        hint = "Nhập tên mới...",
+                        initialText = contact.name,
+                        confirmLabel = "Lưu tên"
+                    ) { newName ->
+                        ioExecutor.execute {
+                            val ok = ContactMaintenanceEngine.updateContactDisplayName(this@MainDialerActivity, contact.id, newName)
+                            runOnUiThread {
+                                Toast.makeText(
+                                    this@MainDialerActivity,
+                                    if (ok) "Đã đổi tên thành ${newName.trim()}" else "Không thể đổi tên liên hệ này.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                if (ok) refreshDataAsync()
+                            }
+                        }
+                    }
+                },
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_phone_outline,
+                    title = "Đổi số điện thoại",
+                    accentColor = palette.accentCobalt
+                ) {
+                    LiquidGlassBottomSheet.showTextInput(
+                        context = this,
+                        palette = palette,
+                        title = "Đổi số · ${contact.name}",
+                        subtitle = "Số hiện tại: ${contact.phoneNumber}",
+                        hint = "Nhập số điện thoại mới...",
+                        initialText = contact.normalizedNumber,
+                        numericOnly = true,
+                        confirmLabel = "Lưu số mới"
+                    ) { newPhone ->
+                        val cleanPhone = newPhone.trim()
+                        if (cleanPhone.isEmpty()) return@showTextInput
+                        ioExecutor.execute {
+                            val ok = ContactMaintenanceEngine.updateContactPhoneNumber(
+                                this@MainDialerActivity,
+                                contact.id,
+                                contact.phoneNumber,
+                                cleanPhone
+                            )
+                            runOnUiThread {
+                                Toast.makeText(
+                                    this@MainDialerActivity,
+                                    if (ok) "Đã cập nhật số mới cho ${contact.name}" else "Không thể cập nhật số điện thoại.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                if (ok) refreshDataAsync()
+                            }
+                        }
+                    }
+                }
+            )
+        )
+    }
+
+    private fun showConfirmDeleteContactSheet(contact: ContactItem) {
+        LiquidGlassBottomSheet.showActions(
+            context = this,
+            palette = palette,
+            title = "Xóa liên hệ ${contact.name}?",
+            subtitle = "Số ${contact.phoneNumber} sẽ bị xóa khỏi Danh bạ Android",
+            actions = listOf(
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_trash_delete,
+                    title = "Xác nhận xóa ${contact.name}",
+                    accentColor = palette.accentCoral
+                ) {
+                    ioExecutor.execute {
+                        val ok = ContactMaintenanceEngine.deleteContact(this@MainDialerActivity, contact.id)
+                        runOnUiThread {
+                            Toast.makeText(
+                                this@MainDialerActivity,
+                                if (ok) "Đã xóa liên hệ ${contact.name}" else "Không thể xóa liên hệ (kiểm tra quyền Danh bạ).",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            if (ok) refreshDataAsync()
+                        }
+                    }
+                }
+            )
         )
     }
 }

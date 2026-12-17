@@ -45,6 +45,7 @@ class CallLogSwipeHelper(
         SwipeActionOption.BLOCK_NOW to loadTinted(context, R.drawable.ic_status_blocked),
         SwipeActionOption.CALLBACK_REMINDER to loadTinted(context, R.drawable.ic_alarm_callback),
         SwipeActionOption.NOTE_OR_TAG to loadTinted(context, R.drawable.ic_call_note),
+        SwipeActionOption.COPY_NUMBER to loadTinted(context, R.drawable.ic_copy_number),
         SwipeActionOption.NONE to null
     )
 
@@ -77,6 +78,7 @@ class CallLogSwipeHelper(
         SwipeActionOption.BLOCK_NOW -> Color.parseColor("#DC2626") to Color.parseColor("#991B1B")
         SwipeActionOption.CALLBACK_REMINDER -> Color.parseColor("#F59E0B") to Color.parseColor("#B45309")
         SwipeActionOption.NOTE_OR_TAG -> Color.parseColor("#8B5CF6") to Color.parseColor("#5B21B6")
+        SwipeActionOption.COPY_NUMBER -> Color.parseColor("#14B8A6") to Color.parseColor("#0F766E")
         SwipeActionOption.NONE -> Color.TRANSPARENT to Color.TRANSPARENT
     }
 

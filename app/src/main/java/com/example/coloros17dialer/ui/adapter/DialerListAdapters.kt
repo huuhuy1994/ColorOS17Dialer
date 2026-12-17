@@ -236,6 +236,7 @@ class ContactsAdapter(
         val starIcon: ImageView,
         val nameTv: TextView,
         val phoneTv: TextView,
+        val callBtn: FrameLayout,
         var boundAccent: Int = 0
     ) : RecyclerView.ViewHolder(root)
 
@@ -303,10 +304,11 @@ class ContactsAdapter(
             )
         }
 
+        UnifiedGlassTokens.attachSpringPress(callBtn)
         row.addView(avatarTv)
         row.addView(col)
         row.addView(callBtn)
-        return ContactHolder(row, avatarTv, starIcon, nameTv, phoneTv)
+        return ContactHolder(row, avatarTv, starIcon, nameTv, phoneTv, callBtn)
     }
 
     override fun onBindViewHolder(h: ContactHolder, position: Int) {
@@ -321,11 +323,12 @@ class ContactsAdapter(
         h.nameTv.text = c.name
         h.phoneTv.text = c.phoneNumber
 
-        h.root.setOnClickListener { onTapCall(c) }
+        h.root.setOnClickListener { onLongPressActions(c) }
         h.root.setOnLongClickListener {
             onLongPressActions(c)
             true
         }
+        h.callBtn.setOnClickListener { onTapCall(c) }
     }
 
     override fun getItemCount(): Int = items.size
