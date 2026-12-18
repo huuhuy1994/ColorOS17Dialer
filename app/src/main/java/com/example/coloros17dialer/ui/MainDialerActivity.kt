@@ -1828,7 +1828,13 @@ class MainDialerActivity : AppCompatActivity() {
                 isDestructive = true
             ) {
                 if (norm.isNotEmpty()) {
-                    blockNumberEverywhere(norm, displayTitle, "Chặn từ Nhật ký")
+                    prefs.saveUserTag(norm, "Chặn từ Nhật ký", CallerTrustLevel.SCAM_BLOCKED)
+                    if (prefs.autoSyncSystemBlocked) {
+                        SystemBlockedNumberSync.pushNumberToSystem(this, norm)
+                    }
+                    Toast.makeText(this, "Đã chặn $displayTitle", Toast.LENGTH_SHORT).show()
+                    rebuildShieldPageOnly()
+                    refreshDataAsync()
                 }
             }
         )
@@ -2192,7 +2198,7 @@ class MainDialerActivity : AppCompatActivity() {
             key = "v40_breakthroughs",
             iconRes = R.drawable.ic_chart_shield,
             title = "Siêu tiện ích v5.0 (Heads-Up · Riêng tư · Poster)",
-            badgeText = "v5.3.3 Đồng bộ",
+            badgeText = "v5.3.4 Đồng bộ",
             badgeColor = palette.accentEmerald
         ) { content ->
             content.addView(buildGlassToggleCard(
@@ -3293,7 +3299,7 @@ class MainDialerActivity : AppCompatActivity() {
         card.addView(backupRow)
 
         val tvUpdate = TextView(this).apply {
-            text = "Kiểm tra cập nhật APK (v5.3.3)"
+            text = "Kiểm tra cập nhật APK (v5.3.4)"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.accentEmerald)
@@ -3330,7 +3336,7 @@ class MainDialerActivity : AppCompatActivity() {
                             tvUpdate.text = "Đang dùng bản mới nhất (${rel.tagName})"
                         }
                     }.onFailure {
-                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.3.3)"
+                        tvUpdate.text = "Kiểm tra cập nhật APK (v5.3.4)"
                         Toast.makeText(this@MainDialerActivity, "Chưa có bản Release mới trên GitHub.", Toast.LENGTH_SHORT).show()
                     }
                 }
