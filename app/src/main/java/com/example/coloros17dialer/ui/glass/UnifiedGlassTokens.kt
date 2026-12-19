@@ -507,9 +507,9 @@ class KeypadSheetGlassDrawable(
         path.reset()
         path.addRoundRect(rect, radii, android.graphics.Path.Direction.CW)
 
-        val topCol = if (palette.isDark) Color.argb(228, 26, 35, 48) else Color.argb(242, 246, 250, 255)
-        val midCol = if (palette.isDark) Color.argb(238, 18, 25, 36) else Color.argb(246, 236, 243, 252)
-        val botCol = if (palette.isDark) Color.argb(248, 13, 19, 28) else Color.argb(252, 228, 237, 249)
+        val topCol = if (palette.isDark) Color.argb(138, 18, 38, 44) else Color.argb(242, 246, 250, 255)
+        val midCol = if (palette.isDark) Color.argb(152, 14, 32, 40) else Color.argb(246, 236, 243, 252)
+        val botCol = if (palette.isDark) Color.argb(168, 10, 26, 34) else Color.argb(252, 228, 237, 249)
 
         fillPaint.shader = LinearGradient(
             0f, rect.top, 0f, rect.bottom,

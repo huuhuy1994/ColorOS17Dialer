@@ -845,7 +845,7 @@ class MainDialerActivity : AppCompatActivity() {
         if (!::pageHost.isInitialized) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val allowBlur = !UnifiedGlassTokens.isPowerSaveMode(this) && prefs.glassBlurRadius > 0
-            val maxR = (prefs.glassBlurRadius.coerceIn(10, 60) * 0.42f).coerceIn(8f, 24f)
+            val maxR = (prefs.glassBlurRadius.coerceIn(10, 60) * 0.20f).coerceIn(4f, 11f)
             val targetR = if (allowBlur) maxR * clamped else 0f
             val step = (targetR / 1.5f).roundToInt()
             if (step != lastAppliedBlurStep) {
