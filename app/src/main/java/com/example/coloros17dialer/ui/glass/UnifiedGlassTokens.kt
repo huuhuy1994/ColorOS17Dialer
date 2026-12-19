@@ -99,8 +99,8 @@ object UnifiedGlassTokens {
         } else 1.0f
 
         return if (dark) {
-            val topA = (opNorm * 194f + acrylicBoost).roundToInt().coerceIn(168, 232)
-            val botA = (opNorm * 162f + acrylicBoost).roundToInt().coerceIn(155, 218)
+            val topA = (60f + opNorm * 182f + acrylicBoost).roundToInt().coerceIn(92, 238)
+            val botA = (52f + opNorm * 160f + acrylicBoost).roundToInt().coerceIn(84, 224)
             val dockA = (opNorm * 228f + acrylicBoost).roundToInt().coerceIn(145, 246)
             Palette(
                 isDark = true,
