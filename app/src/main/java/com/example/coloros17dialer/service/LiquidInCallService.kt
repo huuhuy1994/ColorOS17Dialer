@@ -12,6 +12,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.telecom.Call
+import android.telecom.DisconnectCause
 import android.telecom.InCallService
 import com.example.coloros17dialer.core.data.TelecomRepository
 import com.example.coloros17dialer.core.model.CallerTrustLevel
@@ -64,6 +65,14 @@ class LiquidInCallService : InCallService() {
                 } else 0L
 
                 if (dur > 0L) triggerCallDisconnectHaptic()
+
+                // Missed-call notification: incoming, never connected, and the
+                // system reports MISSED (user-rejected calls stay silent).
+                if (wasIncoming && !wasConnected && rawNum.isNotEmpty() &&
+                    call.details?.disconnectCause?.code == DisconnectCause.MISSED
+                ) {
+                    MissedCallNotifier.notifyMissedCall(this@LiquidInCallService, rawNum)
+                }
 
                 // Auto-Redial on Busy: Outgoing call failed / busy before connecting!
                 val prefs = DialerPrefs(this@LiquidInCallService)
