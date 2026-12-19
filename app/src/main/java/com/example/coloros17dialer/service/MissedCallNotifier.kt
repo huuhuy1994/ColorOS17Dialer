@@ -48,7 +48,7 @@ object MissedCallNotifier {
         ensureChannel(nm)
 
         val contactName = try {
-            TelecomRepository(context).evaluateNumber(rawNumber).contactName
+            TelecomRepository(context).findContactNameByNumber(rawNumber)
         } catch (_: Throwable) {
             null
         }
