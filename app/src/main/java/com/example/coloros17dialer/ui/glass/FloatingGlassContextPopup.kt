@@ -60,8 +60,12 @@ object FloatingGlassContextPopup {
         val dialog = Dialog(context).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            window?.setDimAmount(if (palette.isDark) 0.48f else 0.28f)
+            window?.setDimAmount(if (palette.isDark) 0.30f else 0.16f)
             window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                window?.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window?.attributes = window?.attributes?.apply { blurBehindRadius = 72 }
+            }
             setCanceledOnTouchOutside(true)
         }
 
@@ -84,8 +88,8 @@ object FloatingGlassContextPopup {
                     android.graphics.drawable.GradientDrawable().apply {
                         cornerRadius = dp(22f).toFloat()
                         setColor(
-                            if (palette.isDark) Color.argb(242, 16, 27, 38)
-                            else Color.argb(246, 244, 248, 252)
+                            if (palette.isDark) Color.argb(158, 16, 27, 38)
+                            else Color.argb(170, 244, 248, 252)
                         )
                     },
                     UnifiedGlassTokens.glassCard(
