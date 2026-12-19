@@ -60,7 +60,7 @@ object FloatingGlassContextPopup {
         val dialog = Dialog(context).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            window?.setDimAmount(if (palette.isDark) 0.62f else 0.36f)
+            window?.setDimAmount(if (palette.isDark) 0.22f else 0.14f)
             window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setCanceledOnTouchOutside(true)
         }
@@ -82,7 +82,7 @@ object FloatingGlassContextPopup {
                 density = d,
                 radiusDp = 22f,
                 tintColor = if (palette.isDark) palette.bgMid else palette.surfaceTop,
-                tintStrength = 0.35f
+                tintStrength = 0.14f
             )
             elevation = dp(12f).toFloat()
             isClickable = true
@@ -148,7 +148,7 @@ object FloatingGlassContextPopup {
                         setColorFilter(qa.accentColor)
                         scaleType = ImageView.ScaleType.FIT_CENTER
                     },
-                    LinearLayout.LayoutParams(dp(17f), dp(17f)).apply { bottomMargin = dp(3f) }
+                    LinearLayout.LayoutParams(dp(20f), dp(20f)).apply { bottomMargin = dp(3f) }
                 )
                 btn.addView(TextView(context).apply {
                     text = qa.label
@@ -220,13 +220,13 @@ object FloatingGlassContextPopup {
                     setColorFilter(rowTint)
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 },
-                LinearLayout.LayoutParams(dp(16f), dp(16f)).apply { marginEnd = dp(10f) }
+                LinearLayout.LayoutParams(dp(19f), dp(19f)).apply { marginEnd = dp(10f) }
             )
             rowView.addView(TextView(context).apply {
                 text = rowItem.title
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.create("sans-serif-medium", if (rowItem.isDestructive) Typeface.BOLD else Typeface.NORMAL)
-                setTextColor(rowTint)
+                setTextColor(if (rowItem.isDestructive) palette.accentCoral else palette.textPrimary)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             })
