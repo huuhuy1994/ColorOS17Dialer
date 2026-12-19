@@ -1748,9 +1748,13 @@ class MainDialerActivity : AppCompatActivity() {
 
         val simAccounts = repo.getSimPhoneAccounts()
         val displayTitle = item.cachedName ?: item.assessment.displayNumber
+        // Contextual popup: short service/USSD numbers (900, *101#...) get a
+        // lean menu — no Chat, Poster, note or reminder rows.
+        val digitsOnly = norm.filter { it.isDigit() }
+        val isServiceNumber = digitsOnly.length <= 5 || norm.startsWith("*") || norm.startsWith("#")
         val quickCallActions = listOf(
             FloatingGlassContextPopup.QuickAction(
-                iconRes = R.drawable.ic_phone_filled,
+                iconRes = R.drawable.ic_phone_outline,
                 label = if (rememberedSim != null) "Gọi S${rememberedSim + 1}" else "Gọi",
                 accentColor = palette.accentEmerald
             ) { repo.placeCall(item.number) },
@@ -1769,7 +1773,7 @@ class MainDialerActivity : AppCompatActivity() {
                 label = "Chat",
                 accentColor = palette.accentCobalt
             ) { showMultiMessengerSheet(displayTitle, item.number) }
-        )
+        ).let { if (isServiceNumber) it.dropLast(1) else it }
 
         val menuRows = mutableListOf<FloatingGlassContextPopup.MenuRow>()
         if (simAccounts.size >= 2) {
@@ -1788,7 +1792,7 @@ class MainDialerActivity : AppCompatActivity() {
                 title = "Sửa số trước khi gọi"
             ) { openNumberInKeypadForEdit(item.number) }
         )
-        if (item.assessment.trustLevel != CallerTrustLevel.CONTACT) {
+        if (!isServiceNumber && item.assessment.trustLevel != CallerTrustLevel.CONTACT) {
             menuRows.add(
                 FloatingGlassContextPopup.MenuRow(
                     iconRes = R.drawable.ic_person_add,
@@ -1803,20 +1807,20 @@ class MainDialerActivity : AppCompatActivity() {
                 title = "Lịch sử cuộc gọi"
             ) { showNumberHistorySheet(displayTitle, item.number) }
         )
-        menuRows.add(
+        if (!isServiceNumber) menuRows.add(
             FloatingGlassContextPopup.MenuRow(
                 iconRes = R.drawable.ic_alarm_callback,
                 title = "Nhắc gọi lại",
                 accentColor = palette.accentAmber
             ) { showCallBackReminderSheet(item.number, displayTitle) }
         )
-        menuRows.add(
+        if (!isServiceNumber) menuRows.add(
             FloatingGlassContextPopup.MenuRow(
                 iconRes = R.drawable.ic_call_note,
                 title = if (savedNote.isNotEmpty()) "Sửa ghi chú" else "Thêm ghi chú"
             ) { showQuickNoteOrTagSheet(group) }
         )
-        menuRows.add(
+        if (!isServiceNumber) menuRows.add(
             FloatingGlassContextPopup.MenuRow(
                 iconRes = R.drawable.ic_poster_photo,
                 title = "Contact Poster 3D",
