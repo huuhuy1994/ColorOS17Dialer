@@ -99,8 +99,8 @@ object UnifiedGlassTokens {
         } else 1.0f
 
         return if (dark) {
-            val topA = (opNorm * 194f + acrylicBoost).roundToInt().coerceIn(85, 232)
-            val botA = (opNorm * 162f + acrylicBoost).roundToInt().coerceIn(72, 218)
+            val topA = (opNorm * 194f + acrylicBoost).roundToInt().coerceIn(168, 232)
+            val botA = (opNorm * 162f + acrylicBoost).roundToInt().coerceIn(155, 218)
             val dockA = (opNorm * 228f + acrylicBoost).roundToInt().coerceIn(145, 246)
             Palette(
                 isDark = true,
@@ -109,8 +109,8 @@ object UnifiedGlassTokens {
                 bgBottom = Color.parseColor("#0B121B"),
                 bloomPrimary = Color.argb(82, 28, 185, 138),   // Luminous emerald-teal silk aura
                 bloomSecondary = Color.argb(66, 46, 98, 158),  // Deep sapphire-slate depth glow
-                surfaceTop = Color.argb(topA, 48, 62, 82),
-                surfaceBottom = Color.argb(botA, 26, 36, 50),
+                surfaceTop = Color.argb(topA, 30, 54, 60),
+                surfaceBottom = Color.argb(botA, 18, 40, 46),
                 topRimBright = Color.argb(122, 218, 242, 255),
                 bottomRimSoft = Color.argb(26, 176, 206, 236),
                 dockTop = Color.argb(dockA, 30, 42, 56),
@@ -507,9 +507,9 @@ class KeypadSheetGlassDrawable(
         path.reset()
         path.addRoundRect(rect, radii, android.graphics.Path.Direction.CW)
 
-        val topCol = if (palette.isDark) Color.argb(138, 18, 38, 44) else Color.argb(242, 246, 250, 255)
-        val midCol = if (palette.isDark) Color.argb(152, 14, 32, 40) else Color.argb(246, 236, 243, 252)
-        val botCol = if (palette.isDark) Color.argb(168, 10, 26, 34) else Color.argb(252, 228, 237, 249)
+        val topCol = if (palette.isDark) Color.argb(172, 20, 44, 50) else Color.argb(242, 246, 250, 255)
+        val midCol = if (palette.isDark) Color.argb(182, 16, 38, 44) else Color.argb(246, 236, 243, 252)
+        val botCol = if (palette.isDark) Color.argb(192, 12, 32, 38) else Color.argb(252, 228, 237, 249)
 
         fillPaint.shader = LinearGradient(
             0f, rect.top, 0f, rect.bottom,

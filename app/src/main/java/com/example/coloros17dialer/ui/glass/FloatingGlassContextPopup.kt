@@ -84,7 +84,7 @@ object FloatingGlassContextPopup {
                     android.graphics.drawable.GradientDrawable().apply {
                         cornerRadius = dp(22f).toFloat()
                         setColor(
-                            if (palette.isDark) Color.argb(140, 16, 36, 42)
+                            if (palette.isDark) Color.argb(178, 18, 42, 48)
                             else Color.argb(72, 255, 255, 255)
                         )
                     },
