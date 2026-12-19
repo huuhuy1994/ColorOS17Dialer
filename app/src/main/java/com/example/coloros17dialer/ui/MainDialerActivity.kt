@@ -73,6 +73,7 @@ import com.example.coloros17dialer.core.spam.CommunitySpamDbManager
 import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.storage.DialerPrefs
+import com.example.coloros17dialer.service.MissedCallNotifier
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
 import com.example.coloros17dialer.core.update.InAppUpdateManager
 import com.example.coloros17dialer.core.util.AppIconManager
@@ -456,6 +457,7 @@ class MainDialerActivity : AppCompatActivity() {
                 return true
             }
             ACTION_OPEN_MISSED -> {
+                MissedCallNotifier.clearAll(this)
                 currentTab = 0
                 recentFilterIndex = 1
                 if (::pageHost.isInitialized) {
