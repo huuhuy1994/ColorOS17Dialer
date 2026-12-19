@@ -22,9 +22,9 @@ android {
     signingConfigs {
         create("permanent") {
             storeFile = permanentKeystoreFile
-            storePassword = "coloros17update"
-            keyAlias = "coloros17key"
-            keyPassword = "coloros17update"
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "coloros17update"
+            keyAlias = System.getenv("KEY_ALIAS") ?: "coloros17key"
+            keyPassword = System.getenv("KEY_PASSWORD") ?: "coloros17update"
         }
     }
 
