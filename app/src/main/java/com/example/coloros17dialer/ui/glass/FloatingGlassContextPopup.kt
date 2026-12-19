@@ -60,7 +60,7 @@ object FloatingGlassContextPopup {
         val dialog = Dialog(context).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            window?.setDimAmount(if (palette.isDark) 0.22f else 0.14f)
+            window?.setDimAmount(if (palette.isDark) 0.48f else 0.28f)
             window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setCanceledOnTouchOutside(true)
         }
@@ -82,7 +82,7 @@ object FloatingGlassContextPopup {
                 density = d,
                 radiusDp = 22f,
                 tintColor = if (palette.isDark) palette.bgMid else palette.surfaceTop,
-                tintStrength = 0.14f
+                tintStrength = 0.52f
             )
             elevation = dp(12f).toFloat()
             isClickable = true
