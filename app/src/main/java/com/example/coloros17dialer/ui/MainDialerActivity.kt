@@ -1838,9 +1838,21 @@ class MainDialerActivity : AppCompatActivity() {
                     if (prefs.autoSyncSystemBlocked) {
                         SystemBlockedNumberSync.pushNumberToSystem(this, norm)
                     }
-                    Toast.makeText(this, "Đã chặn $displayTitle", Toast.LENGTH_SHORT).show()
                     rebuildShieldPageOnly()
                     refreshDataAsync()
+                    // Undo window instead of a dead-end toast.
+                    val undoDialog = android.app.AlertDialog.Builder(this)
+                        .setMessage("Đã chặn $displayTitle")
+                        .setPositiveButton("Hoàn tác") { _, _ ->
+                            prefs.removeUserTag(norm)
+                            rebuildShieldPageOnly()
+                            refreshDataAsync()
+                        }
+                        .setNegativeButton("Đóng", null)
+                        .show()
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                        { if (undoDialog.isShowing) undoDialog.dismiss() }, 6000L
+                    )
                 }
             }
         )

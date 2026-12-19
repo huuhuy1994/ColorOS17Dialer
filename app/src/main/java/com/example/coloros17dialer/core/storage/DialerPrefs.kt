@@ -544,6 +544,13 @@ class DialerPrefs(context: Context) {
         }
     }
 
+    fun removeUserTag(normalized: String) {
+        if (normalized.isBlank()) return
+        val root = JSONObject(prefs.getString("user_tags_json", "{}") ?: "{}")
+        root.remove(normalized)
+        prefs.edit().putString("user_tags_json", root.toString()).apply()
+    }
+
     fun getUserTag(normalized: String): UserTagEntry? {
         return try {
             val root = JSONObject(prefs.getString("user_tags_json", "{}") ?: "{}")

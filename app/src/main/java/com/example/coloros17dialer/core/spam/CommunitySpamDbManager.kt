@@ -7,6 +7,7 @@ import com.example.coloros17dialer.core.storage.DialerPrefs
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
@@ -135,9 +136,18 @@ object CommunitySpamDbManager {
         }
     }
 
+    fun sha256Hex(text: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
     fun importFromJsonText(context: Context, jsonText: String): Result<CommunitySpamDb> {
         return try {
+            // Integrity guards: reject oversized or absurd payloads and keep
+            // the previously synced database untouched on any failure.
+            require(jsonText.length in 2..2_000_000) { "Tệp kho spam có kích thước bất thường." }
             val parsed = parseDatabaseJson(jsonText)
+            require(parsed.totalSpamRules <= 100_000) { "Kho spam có số luật bất thường." }
             if (parsed.verifiedUtilities.isEmpty() && parsed.totalSpamRules == 0) {
                 return Result.failure(IllegalArgumentException("Tệp JSON không chứa dữ liệu đầu số hợp lệ."))
             }
@@ -159,6 +169,10 @@ object CommunitySpamDbManager {
     ) {
         val prefs = DialerPrefs(context)
         val targetUrl = (customUrl ?: prefs.communitySpamDbUrl).trim().ifBlank { DEFAULT_DB_URL }
+        if (!targetUrl.startsWith("https://")) {
+            onResult(Result.failure(IllegalArgumentException("Chỉ đồng bộ kho spam qua HTTPS.")))
+            return
+        }
         executor.execute {
             try {
                 val conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
