@@ -1,0 +1,154 @@
+package com.example.coloros17dialer.service
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.example.coloros17dialer.R
+import com.example.coloros17dialer.core.data.TelecomRepository
+import com.example.coloros17dialer.ui.MainDialerActivity
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Missed-call notifications for ColorOS17Dialer.
+ *
+ * Posted from LiquidInCallService when an incoming call disconnects
+ * unanswered with DisconnectCause.MISSED (user-rejected calls are
+ * intentionally not notified). Tapping the notification opens the
+ * missed-calls filter; actions call back or send an SMS.
+ */
+object MissedCallNotifier {
+
+    private const val CHANNEL_ID = "coloros17_missed_calls"
+    private const val GROUP_KEY = "coloros17_missed_calls_group"
+    private const val SUMMARY_ID = 7100
+
+    fun notifyMissedCall(context: Context, rawNumber: String) {
+        if (rawNumber.isBlank()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return
+        ensureChannel(nm)
+
+        val contactName = try {
+            TelecomRepository(context).evaluateNumber(rawNumber).contactName
+        } catch (_: Throwable) {
+            null
+        }
+        val displayName = contactName?.takeIf { it.isNotBlank() } ?: rawNumber
+        val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val notifId = 7200 + (rawNumber.hashCode() and 0x3FF)
+
+        val openMissedIntent = Intent(context, MainDialerActivity::class.java).apply {
+            action = MainDialerActivity.ACTION_OPEN_MISSED
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val openMissedPi = PendingIntent.getActivity(
+            context,
+            notifId,
+            openMissedIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val callBackIntent = Intent(context, MainDialerActivity::class.java).apply {
+            action = Intent.ACTION_DIAL
+            data = Uri.fromParts("tel", rawNumber, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val callBackPi = PendingIntent.getActivity(
+            context,
+            notifId + 10000,
+            callBackIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.fromParts("smsto", rawNumber, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val smsPi = PendingIntent.getActivity(
+            context,
+            notifId + 20000,
+            smsIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val body = if (displayName == rawNumber) {
+            "$rawNumber · $timeText"
+        } else {
+            "$displayName · $rawNumber · $timeText"
+        }
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_phone_filled)
+            .setContentTitle("Cuộc gọi nhỡ")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setAutoCancel(true)
+            .setGroup(GROUP_KEY)
+            .setContentIntent(openMissedPi)
+            .addAction(R.drawable.ic_phone_filled, "Gọi lại", callBackPi)
+            .addAction(R.drawable.ic_sms_quick, "Nhắn tin", smsPi)
+            .build()
+
+        nm.notify(notifId, notification)
+
+        // Group summary so multiple missed calls collapse into one entry.
+        val summary = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_phone_filled)
+            .setContentTitle("Cuộc gọi nhỡ")
+            .setContentText("Chạm để xem các cuộc gọi nhỡ")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setAutoCancel(true)
+            .setGroup(GROUP_KEY)
+            .setGroupSummary(true)
+            .setContentIntent(openMissedPi)
+            .build()
+        nm.notify(SUMMARY_ID, summary)
+    }
+
+    /** Call when the user opens the missed-calls list. */
+    fun clearAll(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return
+        try {
+            nm.activeNotifications
+                .filter { it.notification.group == GROUP_KEY }
+                .forEach { nm.cancel(it.id) }
+            nm.cancel(SUMMARY_ID)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun ensureChannel(nm: NotificationManager) {
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Cuộc gọi nhỡ",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Thông báo khi có cuộc gọi đến bị nhỡ"
+            enableVibration(true)
+        }
+        nm.createNotificationChannel(channel)
+    }
+}
