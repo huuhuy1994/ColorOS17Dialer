@@ -41,6 +41,10 @@ object UnifiedGlassTokens {
     const val SPRING_STIFFNESS_TOUCH = 420f
     const val SPRING_DAMPING_TOUCH = 0.72f
 
+    /** Bật = các hiệu ứng lò xo nhảy thẳng tới giá trị cuối (cài đặt Giảm chuyển động). */
+    @Volatile
+    var reduceMotion: Boolean = false
+
     data class Palette(
         val isDark: Boolean,
         val bgTop: Int,
@@ -83,6 +87,37 @@ object UnifiedGlassTokens {
     }
 
     fun buildPalette(context: Context, prefs: DialerPrefs): Palette {
+        reduceMotion = prefs.reduceMotionEnabled
+        val base = buildBasePalette(context, prefs)
+        return if (prefs.highContrastEnabled) applyHighContrast(base) else base
+    }
+
+    private fun applyHighContrast(p: Palette): Palette {
+        fun withAlpha(c: Int, a: Int): Int = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
+        return if (p.isDark) {
+            p.copy(
+                textPrimary = Color.WHITE,
+                textSecondary = Color.parseColor("#E6EDF5"),
+                textMuted = Color.parseColor("#C5D0DD"),
+                surfaceTop = withAlpha(p.surfaceTop, 245),
+                surfaceBottom = withAlpha(p.surfaceBottom, 240),
+                topRimBright = withAlpha(Color.WHITE, 230),
+                bottomRimSoft = withAlpha(Color.WHITE, 120)
+            )
+        } else {
+            p.copy(
+                textPrimary = Color.BLACK,
+                textSecondary = Color.parseColor("#1E293B"),
+                textMuted = Color.parseColor("#334155"),
+                surfaceTop = withAlpha(p.surfaceTop, 252),
+                surfaceBottom = withAlpha(p.surfaceBottom, 248),
+                topRimBright = withAlpha(Color.BLACK, 200),
+                bottomRimSoft = withAlpha(Color.BLACK, 120)
+            )
+        }
+    }
+
+    private fun buildBasePalette(context: Context, prefs: DialerPrefs): Palette {
         val dark = isDarkEffective(context, prefs)
         val powerSave = isPowerSaveMode(context)
         val opNorm = (prefs.glassOpacityPct.coerceIn(20, 95) / 100f)
@@ -253,6 +288,7 @@ object UnifiedGlassTokens {
         }
         view.setTag(tagKey, anim)
         anim.start()
+        if (reduceMotion) anim.skipToEnd()
         return anim
     }
 

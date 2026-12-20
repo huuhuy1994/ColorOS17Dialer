@@ -203,6 +203,10 @@ class MainDialerActivity : AppCompatActivity() {
     private var shieldWeeklyChart: ShieldWeeklyChartView? = null
     private var pendingPosterNumber: String = ""
     private val expandedAccordions = mutableSetOf<String>()
+    private var permHintShown = false
+    private var permCardHolder: FrameLayout? = null
+    private var permBadgeTv: TextView? = null
+    private val searchSavedVisibility = HashMap<View, Int>()
 
     private var insetTopPx = 0
     private var insetBottomPx = 0
@@ -401,6 +405,7 @@ class MainDialerActivity : AppCompatActivity() {
         super.onResume()
         updateDynamicCapsuleStatus()
         refreshShieldStats()
+        refreshPermissionCardIfShown()
         refreshDataAsync()
         AppShortcutPublisher.refreshDynamicShortcuts(this, prefs)
         SlateGlassDialerWidgetProvider.refreshAllWidgets(this)
@@ -1493,7 +1498,25 @@ class MainDialerActivity : AppCompatActivity() {
                         VietnamesePhoneClassifier.normalizeNumber(raw)
                     )
                     matchPill.visibility = View.VISIBLE
-                    if (raw.length >= 6) {
+                    val verdict = if (raw.length >= 8) {
+                        try { repo.evaluateNumber(raw) } catch (e: Exception) { null }
+                    } else null
+                    if (verdict != null && (verdict.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
+                            verdict.trustLevel == CallerTrustLevel.SUSPICIOUS_ANNOY ||
+                            verdict.trustLevel == CallerTrustLevel.SCAM_BLOCKED)) {
+                        val verdictTag = when (verdict.trustLevel) {
+                            CallerTrustLevel.VERIFIED_UTILITY -> "ĐÃ XÁC MINH"
+                            CallerTrustLevel.SUSPICIOUS_ANNOY -> "NGHI NGỜ"
+                            else -> "CẢNH BÁO"
+                        }
+                        matchIcon.setImageResource(R.drawable.ic_shield_filled)
+                        matchIcon.setColorFilter(UnifiedGlassTokens.trustAccentColor(verdict.trustLevel, palette))
+                        matchText.text = "$verdictTag · ${verdict.categoryLabel}"
+                        matchPill.setOnClickListener {
+                            triggerHaptic()
+                            showCreateContactSheet(prefillPhone = raw)
+                        }
+                    } else if (raw.length >= 6) {
                         matchIcon.setImageResource(R.drawable.ic_person_add)
                         matchIcon.setColorFilter(palette.accentEmerald)
                         matchText.text = "$carrier  ·  + Lưu danh bạ"
@@ -2053,7 +2076,9 @@ class MainDialerActivity : AppCompatActivity() {
         shieldSubtitleTv = subTv
         titleStack.addView(subTv)
         heroRow.addView(titleStack)
+        heroRow.tag = "keep"
         col.addView(heroRow)
+        col.addView(buildSettingsSearchBox(col, d))
 
         val statsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2211,6 +2236,25 @@ class MainDialerActivity : AppCompatActivity() {
         prefixCard.addView(tvPrefixes)
         prefixCard.addView(prefixBtnRow)
         col.addView(prefixCard)
+
+        val (permGrantedCount, permCardView) = buildColorOsPermissionGuardCard(d)
+        if (permGrantedCount < 4 && !permHintShown) {
+            expandedAccordions.add("coloros_perms")
+            permHintShown = true
+        }
+        val permHolder = FrameLayout(this).apply { addView(permCardView) }
+        permCardHolder = permHolder
+        val permAccordion = buildAccordionCard(
+            key = "coloros_perms",
+            iconRes = R.drawable.ic_check_circle,
+            title = "Quyền hệ thống ColorOS 17",
+            badgeText = "$permGrantedCount/4 đã cấp",
+            badgeColor = if (permGrantedCount == 4) palette.accentEmerald else palette.accentAmber,
+            onBadgeReady = { permBadgeTv = it }
+        ) { content ->
+            content.addView(permHolder)
+        }
+        if (permGrantedCount < 4) col.addView(permAccordion)
 
         col.addView(buildAccordionCard(
             key = "v40_breakthroughs",
@@ -2787,16 +2831,7 @@ class MainDialerActivity : AppCompatActivity() {
             content.addView(sysSyncRow)
         })
 
-        val (permGrantedCount, permCardView) = buildColorOsPermissionGuardCard(d)
-        col.addView(buildAccordionCard(
-            key = "coloros_perms",
-            iconRes = R.drawable.ic_check_circle,
-            title = "Quyền hệ thống ColorOS 17",
-            badgeText = "$permGrantedCount/4 đã cấp",
-            badgeColor = if (permGrantedCount == 4) palette.accentEmerald else palette.accentAmber
-        ) { content ->
-            content.addView(permCardView)
-        })
+        if (permGrantedCount == 4) col.addView(permAccordion)
 
         col.addView(buildAccordionCard(
             key = "glass_studio",
@@ -2818,6 +2853,7 @@ class MainDialerActivity : AppCompatActivity() {
         title: String,
         badgeText: String,
         badgeColor: Int,
+        onBadgeReady: ((TextView) -> Unit)? = null,
         populateBody: (LinearLayout) -> Unit
     ): View {
         val d = resources.displayMetrics.density
@@ -2829,6 +2865,7 @@ class MainDialerActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8f) }
+            tag = "acc"
             background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
         }
 
@@ -2836,6 +2873,7 @@ class MainDialerActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(13f), dp(12f), dp(13f), dp(12f))
+            contentDescription = "$title, $badgeText"
         }
         val iconWrap = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(32f), dp(32f)).apply { marginEnd = dp(11f) }
@@ -2847,18 +2885,19 @@ class MainDialerActivity : AppCompatActivity() {
         }
         val tvTitle = TextView(this).apply {
             text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.8f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val tvBadge = TextView(this).apply {
             text = badgeText
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(badgeColor)
             setPadding(0, 0, dp(6f), 0)
         }
+        onBadgeReady?.invoke(tvBadge)
         val chevron = vecIcon(R.drawable.ic_chevron_down, 16f, palette.textMuted).apply {
             rotation = if (expanded) 180f else 0f
         }
@@ -2890,6 +2929,113 @@ class MainDialerActivity : AppCompatActivity() {
         outer.addView(header)
         outer.addView(body)
         return outer
+    }
+
+    private fun foldForSearch(text: String): String {
+        val decomposed = java.text.Normalizer.normalize(
+            text.lowercase(java.util.Locale.ROOT),
+            java.text.Normalizer.Form.NFD
+        )
+        return decomposed.replace(Regex("\\p{M}+"), "").replace('đ', 'd')
+    }
+
+    private fun collectViewText(v: View, out: StringBuilder) {
+        if (v is TextView) out.append(v.text).append(' ')
+        if (v is android.view.ViewGroup) {
+            for (i in 0 until v.childCount) collectViewText(v.getChildAt(i), out)
+        }
+    }
+
+    /** Lọc các thẻ cài đặt theo từ khóa (không phân biệt dấu); trả về số thẻ khớp. */
+    private fun filterShieldSettings(col: LinearLayout, rawQuery: String): Int {
+        val q = foldForSearch(rawQuery.trim())
+        if (q.isEmpty()) {
+            for ((v, vis) in searchSavedVisibility) v.visibility = vis
+            searchSavedVisibility.clear()
+            return 0
+        }
+        var hits = 0
+        for (i in 0 until col.childCount) {
+            val child = col.getChildAt(i)
+            if (child.tag == "keep") continue
+            if (!searchSavedVisibility.containsKey(child)) searchSavedVisibility[child] = child.visibility
+            if (child.tag == "acc" && child is LinearLayout && child.childCount > 1) {
+                val body = child.getChildAt(1)
+                val sb = StringBuilder()
+                collectViewText(child, sb)
+                if (foldForSearch(sb.toString()).contains(q)) {
+                    hits++
+                    child.visibility = View.VISIBLE
+                    if (!searchSavedVisibility.containsKey(body)) searchSavedVisibility[body] = body.visibility
+                    body.visibility = View.VISIBLE
+                } else {
+                    child.visibility = View.GONE
+                }
+            } else {
+                child.visibility = View.GONE
+            }
+        }
+        return hits
+    }
+
+    private fun buildSettingsSearchBox(col: LinearLayout, d: Float): View {
+        searchSavedVisibility.clear()
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "keep"
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10f) }
+        }
+        val noResult = TextView(this).apply {
+            text = "Không có cài đặt nào khớp"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(palette.textSecondary)
+            setPadding(dp(6f), dp(8f), 0, 0)
+            visibility = View.GONE
+        }
+        val input = android.widget.EditText(this).apply {
+            hint = "Tìm cài đặt…"
+            contentDescription = "Tìm cài đặt"
+            maxLines = 1
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(palette.textPrimary)
+            setHintTextColor(palette.textMuted)
+            minHeight = dp(48f)
+            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 24f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val query = s?.toString().orEmpty()
+                    val hits = filterShieldSettings(col, query)
+                    noResult.visibility = if (query.isNotBlank() && hits == 0) View.VISIBLE else View.GONE
+                }
+            })
+        }
+        wrap.addView(input)
+        wrap.addView(noResult)
+        return wrap
+    }
+
+    private fun refreshPermissionCardIfShown() {
+        val holder = permCardHolder ?: return
+        val d = resources.displayMetrics.density
+        val (granted, card) = buildColorOsPermissionGuardCard(d)
+        holder.removeAllViews()
+        holder.addView(card)
+        permBadgeTv?.apply {
+            text = "$granted/4 đã cấp"
+            setTextColor(if (granted == 4) palette.accentEmerald else palette.accentAmber)
+        }
     }
 
     private fun buildGlassToggleCard(
@@ -3162,6 +3308,25 @@ class MainDialerActivity : AppCompatActivity() {
         }
         card.addView(modeRow)
 
+        card.addView(buildGlassToggleCard(
+            iconRes = R.drawable.ic_sliders,
+            title = "Tương phản cao",
+            subtitle = "Chữ đậm màu hơn, viền và nền kính rõ nét hơn",
+            checked = prefs.highContrastEnabled
+        ) { on ->
+            prefs.highContrastEnabled = on
+            rebuildShell()
+        })
+        card.addView(buildGlassToggleCard(
+            iconRes = R.drawable.ic_sliders,
+            title = "Giảm chuyển động",
+            subtitle = "Bỏ hiệu ứng lò xo, trượt và phóng to khi chuyển màn hình",
+            checked = prefs.reduceMotionEnabled
+        ) { on ->
+            prefs.reduceMotionEnabled = on
+            UnifiedGlassTokens.reduceMotion = on
+        })
+
         val tvOpacity = TextView(this).apply {
             text = "Độ mờ nền kính: ${prefs.glassOpacityPct}%"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -3345,7 +3510,7 @@ class MainDialerActivity : AppCompatActivity() {
                             packageManager.getPackageInfo(packageName, 0)
                         }
                         val curVersion = pkgInfo.versionName ?: "0"
-if (InAppUpdateManager.isNewerVersion(rel.tagName, curVersion) && rel.apkDownloadUrl.isNotEmpty()) {
+                        if (InAppUpdateManager.isNewerVersion(rel.tagName, curVersion) && rel.apkDownloadUrl.isNotEmpty()) {
                             tvUpdate.text = "Đang tải ${rel.tagName}..."
                             InAppUpdateManager.downloadAndPromptInstall(this@MainDialerActivity, rel.apkDownloadUrl) { _, msg ->
                                 Toast.makeText(this@MainDialerActivity, msg, Toast.LENGTH_LONG).show()
@@ -3363,7 +3528,8 @@ if (InAppUpdateManager.isNewerVersion(rel.tagName, curVersion) && rel.apkDownloa
         card.addView(btnUpdate)
         return card
     }
-private fun currentVersionName(): String {
+
+    private fun currentVersionName(): String {
         return try {
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
@@ -3375,7 +3541,8 @@ private fun currentVersionName(): String {
         } catch (e: Exception) {
             "?"
         }
-}
+    }
+
     private fun showContactActionsSheet(contact: ContactItem, anchorView: View? = null) {
         val savedNote = prefs.getCallNote(contact.normalizedNumber)
         val sub = buildString {

@@ -52,6 +52,14 @@ class DialerPrefs(context: Context) {
         get() = prefs.getBoolean("verified_utility_id_enabled", true)
         set(v) = prefs.edit().putBoolean("verified_utility_id_enabled", v).apply()
 
+    var reduceMotionEnabled: Boolean
+        get() = prefs.getBoolean("reduce_motion_enabled", false)
+        set(v) = prefs.edit().putBoolean("reduce_motion_enabled", v).apply()
+
+    var highContrastEnabled: Boolean
+        get() = prefs.getBoolean("high_contrast_enabled", false)
+        set(v) = prefs.edit().putBoolean("high_contrast_enabled", v).apply()
+
     var postCallTagEnabled: Boolean
         get() = prefs.getBoolean("post_call_tag_enabled", true)
         set(v) = prefs.edit().putBoolean("post_call_tag_enabled", v).apply()

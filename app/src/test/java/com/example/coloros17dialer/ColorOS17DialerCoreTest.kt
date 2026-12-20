@@ -374,6 +374,7 @@ class ColorOS17DialerCoreTest {
         assertEquals("1g 5p", ContactMaintenanceEngine.formatDurationVi(3900L))
         assertEquals(50200, InAppUpdateManager.parseVersionCodeFromTag("v5.2.0"))
     }
+
     @Test
     fun comparesReleaseVersionsComponentWiseWithoutOverflow() {
         assertTrue(InAppUpdateManager.isNewerVersion("v5.3.108", "5.3.107"))

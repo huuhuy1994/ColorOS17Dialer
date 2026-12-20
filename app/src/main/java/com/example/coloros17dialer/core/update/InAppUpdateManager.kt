@@ -32,7 +32,14 @@ object InAppUpdateManager {
         val patch = parts.getOrNull(2)?.filter { it.isDigit() }?.toIntOrNull() ?: 0
         return major * 10000 + minor * 100 + patch
     }
-fun isNewerVersion(remoteTag: String, installedVersionName: String): Boolean {
+
+    /**
+     * So sánh từng thành phần (major.minor.patch) giữa tag bản phát hành và tên phiên bản đang cài.
+     * Không dùng versionCode: versionCode của app là 50340 + số build CI, còn
+     * parseVersionCodeFromTag cho 5.3.N ra 50300 + N nên hai thang đo lệch nhau 40 đơn vị,
+     * và patch >= 100 sẽ tràn sang số minor.
+     */
+    fun isNewerVersion(remoteTag: String, installedVersionName: String): Boolean {
         fun parts(v: String): List<Int> =
             v.trim().removePrefix("v").removePrefix("V").split(".").map { part ->
                 part.filter { it.isDigit() }.toIntOrNull() ?: 0
@@ -46,7 +53,8 @@ fun isNewerVersion(remoteTag: String, installedVersionName: String): Boolean {
             if (r != c) return r > c
         }
         return false
-}
+    }
+
     fun checkLatestRelease(
         repo: String = DEFAULT_REPO,
         onResult: (Result<ReleaseInfo>) -> Unit
