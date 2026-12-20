@@ -32,7 +32,21 @@ object InAppUpdateManager {
         val patch = parts.getOrNull(2)?.filter { it.isDigit() }?.toIntOrNull() ?: 0
         return major * 10000 + minor * 100 + patch
     }
-
+fun isNewerVersion(remoteTag: String, installedVersionName: String): Boolean {
+        fun parts(v: String): List<Int> =
+            v.trim().removePrefix("v").removePrefix("V").split(".").map { part ->
+                part.filter { it.isDigit() }.toIntOrNull() ?: 0
+            }
+        val remote = parts(remoteTag)
+        val installed = parts(installedVersionName)
+        val n = maxOf(remote.size, installed.size, 3)
+        for (i in 0 until n) {
+            val r = remote.getOrElse(i) { 0 }
+            val c = installed.getOrElse(i) { 0 }
+            if (r != c) return r > c
+        }
+        return false
+}
     fun checkLatestRelease(
         repo: String = DEFAULT_REPO,
         onResult: (Result<ReleaseInfo>) -> Unit
