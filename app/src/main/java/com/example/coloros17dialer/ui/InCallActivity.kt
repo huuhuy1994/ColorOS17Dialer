@@ -1005,21 +1005,27 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 tintStrength = 0.26f
             )
         }
+        fun setTileCaption(name: String, caption: String) {
+            (tiles[name]?.getChildAt(1) as? TextView)?.text = caption
+        }
         when (label) {
             "Loa ngoài" -> {
                 isSpeaker = !isSpeaker
                 CallSessionBus.setSpeakerphone(this, isSpeaker)
                 setTileActive("Loa ngoài", isSpeaker)
+                setTileCaption("Loa ngoài", if (isSpeaker) "Loa đang bật" else "Loa ngoài")
             }
             "Tắt mic" -> {
                 isMuted = !isMuted
                 CallSessionBus.toggleMute(this, isMuted)
                 setTileActive("Tắt mic", isMuted)
+                setTileCaption("Tắt mic", if (isMuted) "Mic đang tắt" else "Tắt mic")
             }
             "Giữ máy" -> {
                 isOnHold = !isOnHold
                 CallSessionBus.toggleHold(isOnHold)
                 setTileActive("Giữ máy", isOnHold)
+                setTileCaption("Giữ máy", if (isOnHold) "Đang giữ máy" else "Giữ máy")
             }
             "Loa tự động" -> {
                 val next = !prefs.gestureSmartSpeakerFlat

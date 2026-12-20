@@ -62,6 +62,7 @@ class CallLogAdapter(
         val statusTv: TextView,
         val metaTv: TextView,
         val callBtn: FrameLayout,
+        val initialTv: TextView,
         var boundAccent: Int = 0
     ) : RecyclerView.ViewHolder(root)
 
@@ -69,11 +70,11 @@ class CallLogAdapter(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
+            setPadding(dp(13f), dp(9f), dp(13f), dp(9f))
             layoutParams = RecyclerView.LayoutParams(
                 RecyclerView.LayoutParams.MATCH_PARENT,
                 RecyclerView.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8f) }
+            ).apply { bottomMargin = dp(6f) }
             background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
         }
         UnifiedGlassTokens.attachSpringPress(card)
@@ -83,6 +84,22 @@ class CallLogAdapter(
             layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(12f) }
             addView(badgeIcon, FrameLayout.LayoutParams(dp(18f), dp(18f), Gravity.CENTER))
         }
+
+        val initialTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        badgeBox.addView(
+            initialTv,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
+            )
+        )
 
         val textCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -137,7 +154,7 @@ class CallLogAdapter(
         card.addView(textCol)
         card.addView(callBtn)
 
-        return CallHolder(card, badgeBox, badgeIcon, titleTv, verifiedIcon, statusTv, metaTv, callBtn)
+        return CallHolder(card, badgeBox, badgeIcon, titleTv, verifiedIcon, statusTv, metaTv, callBtn, initialTv)
     }
 
     override fun onBindViewHolder(h: CallHolder, position: Int) {
@@ -160,18 +177,28 @@ class CallLogAdapter(
         }
         h.badgeIcon.setImageResource(statusIconRes)
         h.badgeIcon.setColorFilter(Color.WHITE)
+        val contactInitial: String? = if (item.assessment.trustLevel == CallerTrustLevel.CONTACT) {
+            item.cachedName?.trim()?.firstOrNull { it.isLetterOrDigit() }?.uppercase()
+        } else null
+        if (contactInitial != null) {
+            h.initialTv.text = contactInitial
+            h.initialTv.visibility = View.VISIBLE
+            h.badgeIcon.visibility = View.GONE
+        } else {
+            h.initialTv.visibility = View.GONE
+            h.badgeIcon.visibility = View.VISIBLE
+        }
 
         val baseTitle = item.cachedName ?: item.assessment.displayNumber
         h.titleTv.text = if (group.count > 1) "$baseTitle (${group.count})" else baseTitle
         h.titleTv.setTextColor(if (item.callType == CallLog.Calls.MISSED_TYPE) palette.accentCoral else palette.textPrimary)
 
-        val showVerified = item.assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
-            item.assessment.trustLevel == CallerTrustLevel.CONTACT
+        val showVerified = item.assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY
         h.verifiedIcon.visibility = if (showVerified) View.VISIBLE else View.GONE
         h.verifiedIcon.setColorFilter(palette.accentEmerald)
 
         val statusLine = if (item.assessment.trustLevel == CallerTrustLevel.CONTACT) {
-            "Danh bạ · ${item.assessment.carrierName}"
+            item.assessment.carrierName.ifBlank { "Danh bạ" }
         } else {
             item.assessment.categoryLabel
         }
@@ -186,9 +213,18 @@ class CallLogAdapter(
             System.currentTimeMillis(),
             DateUtils.MINUTE_IN_MILLIS
         )
-        h.metaTv.text = "$relTime · ${item.simSlotLabel}"
+        val dirMark: String
+        val dirWord: String
+        when (item.callType) {
+            CallLog.Calls.OUTGOING_TYPE -> { dirMark = "↗"; dirWord = "Cuộc gọi đi" }
+            CallLog.Calls.MISSED_TYPE -> { dirMark = "↙"; dirWord = "Cuộc gọi nhỡ" }
+            else -> { dirMark = "↙"; dirWord = "Cuộc gọi đến" }
+        }
+        h.metaTv.text = "$dirMark $relTime · ${item.simSlotLabel}"
+        h.metaTv.contentDescription = "$dirWord, $relTime, ${item.simSlotLabel}"
 
         h.root.setOnClickListener { onRowClick(group, h.root) }
+        h.callBtn.contentDescription = "Gọi $baseTitle"
         h.callBtn.setOnClickListener { onCallClick(item.number) }
     }
 
@@ -328,6 +364,7 @@ class ContactsAdapter(
             onLongPressActions(c, h.root)
             true
         }
+        h.callBtn.contentDescription = "Gọi ${c.name}"
         h.callBtn.setOnClickListener { onTapCall(c) }
     }
 

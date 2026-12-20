@@ -1103,6 +1103,7 @@ class MainDialerActivity : AppCompatActivity() {
             dynamicCapsuleText.text = when {
                 schedActive -> "Khiên AI · Hẹn giờ Tập trung"
                 currentTab == 2 -> "Khiên AI · Bảo vệ 24/7"
+                prefs.blockedSpamCount == 0 -> "Khiên AI · Đang bảo vệ"
                 else -> "Khiên AI · Đã chặn ${prefs.blockedSpamCount}"
             }
         } else {
@@ -1916,6 +1917,7 @@ class MainDialerActivity : AppCompatActivity() {
         val btnCleanContacts = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f)).apply { marginEnd = dp(8f) }
             background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
+            contentDescription = "Công cụ tối ưu danh bạ"
             addView(vecIcon(R.drawable.ic_tools_clean, 17f, palette.accentAmber), FrameLayout.LayoutParams(dp(17f), dp(17f), Gravity.CENTER))
             setOnClickListener {
                 triggerHaptic()
