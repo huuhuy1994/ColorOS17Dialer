@@ -124,6 +124,7 @@ class MainDialerActivity : AppCompatActivity() {
     private lateinit var dynamicCapsuleText: TextView
     private lateinit var dynamicCapsuleIcon: ImageView
     private lateinit var pageHost: FrameLayout
+    private lateinit var bottomFadeScrim: View
 
     // Sliding 120Hz Keypad Drawer + Scrim + Morphing Floating Pill Dock
     private lateinit var keypadScrimView: View
@@ -805,6 +806,29 @@ class MainDialerActivity : AppCompatActivity() {
         autoRedialActionBtn = rStartBtn
 
         rootFrame.addView(pageHost)
+        bottomFadeScrim = View(this).apply {
+            isClickable = false
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb(
+                        225,
+                        Color.red(palette.bgBottom),
+                        Color.green(palette.bgBottom),
+                        Color.blue(palette.bgBottom)
+                    )
+                )
+            )
+        }
+        rootFrame.addView(
+            bottomFadeScrim,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                dp(130f),
+                Gravity.BOTTOM
+            )
+        )
         rootFrame.addView(keypadScrimView)
         rootFrame.addView(topCapsuleHost)
         rootFrame.addView(redialCard)
@@ -818,7 +842,10 @@ class MainDialerActivity : AppCompatActivity() {
 
             (topCapsuleHost.layoutParams as FrameLayout.LayoutParams).topMargin = insetTopPx + dp(2f)
             (autoRedialBanner?.layoutParams as? FrameLayout.LayoutParams)?.topMargin = insetTopPx + dp(44f)
-            pageHost.setPadding(0, insetTopPx + dp(42f), 0, insetBottomPx + dp(84f))
+            pageHost.setPadding(0, insetTopPx + dp(42f), 0, 0)
+            (bottomFadeScrim.layoutParams as FrameLayout.LayoutParams).height = insetBottomPx + dp(130f)
+            val listClearancePx = insetBottomPx + dp(96f)
+            tabPages.forEach { page -> if (page != null) applyBottomClearance(page, listClearancePx) }
             (bottomDockRow.layoutParams as FrameLayout.LayoutParams).bottomMargin = insetBottomPx + dp(10f)
             keypadDrawerSheet.setPadding(dp(16f), dp(10f), dp(16f), insetBottomPx + dp(84f))
 
@@ -1093,6 +1120,24 @@ class MainDialerActivity : AppCompatActivity() {
         val dockIdx = rootFrame.indexOfChild(bottomDockRow).coerceAtLeast(0)
         rootFrame.addView(keypadDrawerSheet, dockIdx)
         keypadRefreshFn?.invoke()
+    }
+
+    /** Cho danh sách cuộn xuống dưới thanh điều hướng nhưng mục cuối vẫn kéo lên được trên thanh. */
+    private fun applyBottomClearance(v: View, bottomPx: Int) {
+        when (v) {
+            is RecyclerView -> {
+                v.clipToPadding = false
+                v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, bottomPx)
+            }
+            is ScrollView -> {
+                v.clipToPadding = false
+                v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, bottomPx)
+            }
+            is android.view.ViewGroup -> {
+                for (i in 0 until v.childCount) applyBottomClearance(v.getChildAt(i), bottomPx)
+            }
+            else -> {}
+        }
     }
 
     private fun updateDynamicCapsuleStatus() {
