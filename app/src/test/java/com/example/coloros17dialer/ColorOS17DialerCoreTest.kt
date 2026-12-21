@@ -21,6 +21,8 @@ import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
 import com.example.coloros17dialer.core.update.InAppUpdateManager
 import com.example.coloros17dialer.core.util.AppIconStyle
 import com.example.coloros17dialer.core.util.MultiMessengerLauncher
+import com.example.coloros17dialer.core.util.ContactSection
+import com.example.coloros17dialer.core.util.DayLabel
 import com.example.coloros17dialer.core.util.ZaloLauncher
 import com.example.coloros17dialer.core.voice.CallerVoiceAnnouncer
 import org.junit.Assert.assertEquals
@@ -383,5 +385,33 @@ class ColorOS17DialerCoreTest {
         assertTrue(InAppUpdateManager.isNewerVersion("v5.4.0", "5.3.107"))
         assertTrue(InAppUpdateManager.isNewerVersion("v6.0", "5.3.107"))
         assertFalse(InAppUpdateManager.isNewerVersion("v5.3", "5.3.4"))
+    }
+
+    @Test
+    fun labelsCallLogDaysRelativeToNow() {
+        val now = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.DECEMBER, 21, 12, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val hour = 3_600_000L
+        val day = 24 * hour
+        assertEquals("Hôm nay", DayLabel.label(now - 3 * hour, now))
+        assertEquals("Hôm qua", DayLabel.label(now - day, now))
+        val older = DayLabel.label(now - 4 * day, now)
+        assertTrue(older.contains("17/12"))
+        assertFalse(older.startsWith("Hôm"))
+        assertTrue(DayLabel.label(now - 400 * day, now).contains("/20"))
+    }
+
+    @Test
+    fun groupsContactsIntoFavoritesAndVietnameseLetters() {
+        fun contact(name: String, starred: Boolean = false) =
+            ContactItem(1L, name, "0900000000", "0900000000", "", starred)
+        assertEquals("Yêu thích", ContactSection.label(contact("Mẹ", starred = true)))
+        assertEquals("A", ContactSection.label(contact("Ánh")))
+        assertEquals("B", ContactSection.label(contact("bách")))
+        assertEquals("Đ", ContactSection.label(contact("Đạt")))
+        assertEquals("#", ContactSection.label(contact("*101#")))
+        assertEquals("#", ContactSection.label(contact("")))
     }
 }

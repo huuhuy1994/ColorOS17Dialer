@@ -86,6 +86,7 @@ class CallLogSwipeHelper(
 
     override fun getSwipeDirs(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int {
         if (!isEnabledProvider()) return 0
+        if (viewHolder !is CallLogAdapter.CallHolder) return 0
         var dirs = 0
         if (rightActionProvider() != SwipeActionOption.NONE) dirs = dirs or ItemTouchHelper.RIGHT
         if (leftActionProvider() != SwipeActionOption.NONE) dirs = dirs or ItemTouchHelper.LEFT

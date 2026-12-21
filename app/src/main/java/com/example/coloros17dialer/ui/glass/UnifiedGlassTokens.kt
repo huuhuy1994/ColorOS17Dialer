@@ -229,14 +229,16 @@ object UnifiedGlassTokens {
         radiusDp: Float = 16f,
         tintColor: Int? = null,
         tintStrength: Float = 0.22f,
-        isCapsuleDock: Boolean = false
+        isCapsuleDock: Boolean = false,
+        rimStrength: Float = 1f
     ): Drawable = LiquidGlassSurfaceDrawable(
         palette = palette,
         density = density,
         radiusDp = radiusDp,
         tintColor = tintColor,
         tintStrength = tintStrength,
-        isCapsuleDock = isCapsuleDock
+        isCapsuleDock = isCapsuleDock,
+        rimStrength = rimStrength
     )
 
     fun luminousActionButton(
@@ -401,8 +403,12 @@ class LiquidGlassSurfaceDrawable(
     private val radiusDp: Float = 16f,
     private val tintColor: Int? = null,
     private val tintStrength: Float = 0.22f,
-    private val isCapsuleDock: Boolean = false
+    private val isCapsuleDock: Boolean = false,
+    private val rimStrength: Float = 1f
 ) : Drawable() {
+
+    private fun softenRim(c: Int): Int =
+        Color.argb((Color.alpha(c) * rimStrength).toInt().coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -443,7 +449,7 @@ class LiquidGlassSurfaceDrawable(
 
         rimPaint.shader = LinearGradient(
             0f, rect.top, 0f, rect.bottom,
-            intArrayOf(topRim, Color.argb(46, 200, 224, 248), palette.bottomRimSoft),
+            intArrayOf(softenRim(topRim), softenRim(Color.argb(46, 200, 224, 248)), softenRim(palette.bottomRimSoft)),
             floatArrayOf(0f, 0.38f, 1f),
             Shader.TileMode.CLAMP
         )

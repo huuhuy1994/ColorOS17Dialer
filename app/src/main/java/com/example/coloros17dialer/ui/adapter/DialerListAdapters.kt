@@ -19,6 +19,8 @@ import com.example.coloros17dialer.R
 import com.example.coloros17dialer.core.model.CallerTrustLevel
 import com.example.coloros17dialer.core.model.ContactItem
 import com.example.coloros17dialer.core.model.GroupedRecentCall
+import com.example.coloros17dialer.core.util.ContactSection
+import com.example.coloros17dialer.core.util.DayLabel
 import com.example.coloros17dialer.ui.glass.UnifiedGlassTokens
 
 class CallLogAdapter(
@@ -26,30 +28,65 @@ class CallLogAdapter(
     private var palette: UnifiedGlassTokens.Palette,
     private val onRowClick: (GroupedRecentCall, View) -> Unit,
     private val onCallClick: (String) -> Unit
-) : RecyclerView.Adapter<CallLogAdapter.CallHolder>() {
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var items: List<GroupedRecentCall> = emptyList()
     private val d = context.resources.displayMetrics.density
     private fun dp(v: Float) = (v * d).toInt()
 
+    private sealed class Row {
+        data class Header(val label: String) : Row()
+        data class Call(val group: GroupedRecentCall) : Row()
+    }
+
+    private var rows: List<Row> = emptyList()
+
+    class HeaderHolder(val tv: TextView) : RecyclerView.ViewHolder(tv)
+
+    private fun dayLabel(ts: Long): String = DayLabel.label(ts)
+
+    private fun buildRows(list: List<GroupedRecentCall>): List<Row> {
+        val out = ArrayList<Row>(list.size + 8)
+        var lastLabel: String? = null
+        for (g in list) {
+            val label = dayLabel(g.primary.timestampMs)
+            if (label != lastLabel) {
+                out.add(Row.Header(label))
+                lastLabel = label
+            }
+            out.add(Row.Call(g))
+        }
+        return out
+    }
+
     fun submitList(newItems: List<GroupedRecentCall>, newPalette: UnifiedGlassTokens.Palette = palette) {
         val paletteChanged = newPalette != palette
         palette = newPalette
+        val newRows = buildRows(newItems)
         if (paletteChanged) {
             items = newItems
+            rows = newRows
             notifyDataSetChanged()
             return
         }
-        val oldItems = items
+        val oldRows = rows
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
-            override fun getOldListSize(): Int = oldItems.size
-            override fun getNewListSize(): Int = newItems.size
-            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
-                oldItems[oldPos].primary.id == newItems[newPos].primary.id
+            override fun getOldListSize(): Int = oldRows.size
+            override fun getNewListSize(): Int = newRows.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean {
+                val a = oldRows[oldPos]
+                val b = newRows[newPos]
+                return when {
+                    a is Row.Header && b is Row.Header -> a.label == b.label
+                    a is Row.Call && b is Row.Call -> a.group.primary.id == b.group.primary.id
+                    else -> false
+                }
+            }
             override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
-                oldItems[oldPos] == newItems[newPos]
+                oldRows[oldPos] == newRows[newPos]
         }, false)
         items = newItems
+        rows = newRows
         diff.dispatchUpdatesTo(this)
     }
 
@@ -66,7 +103,28 @@ class CallLogAdapter(
         var boundAccent: Int = 0
     ) : RecyclerView.ViewHolder(root)
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CallHolder {
+    override fun getItemViewType(position: Int): Int =
+        if (rows[position] is Row.Header) VIEW_HEADER else VIEW_CALL
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        if (viewType == VIEW_HEADER) {
+            val tv = TextView(context).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                letterSpacing = 0.03f
+                setTextColor(palette.textSecondary)
+                setPadding(dp(8f), dp(14f), dp(8f), dp(6f))
+                layoutParams = RecyclerView.LayoutParams(
+                    RecyclerView.LayoutParams.MATCH_PARENT,
+                    RecyclerView.LayoutParams.WRAP_CONTENT
+                )
+            }
+            return HeaderHolder(tv)
+        }
+        return createCallHolder()
+    }
+
+    private fun createCallHolder(): CallHolder {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -75,7 +133,7 @@ class CallLogAdapter(
                 RecyclerView.LayoutParams.MATCH_PARENT,
                 RecyclerView.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(6f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f, rimStrength = 0.6f)
         }
         UnifiedGlassTokens.attachSpringPress(card)
 
@@ -157,10 +215,20 @@ class CallLogAdapter(
         return CallHolder(card, badgeBox, badgeIcon, titleTv, verifiedIcon, statusTv, metaTv, callBtn, initialTv)
     }
 
-    override fun onBindViewHolder(h: CallHolder, position: Int) {
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val row = rows[position]) {
+            is Row.Header -> {
+                val tv = (holder as HeaderHolder).tv
+                tv.text = row.label
+                tv.setTextColor(palette.textSecondary)
+            }
+            is Row.Call -> bindCall(holder as CallHolder, row.group)
+        }
+    }
+
+    private fun bindCall(h: CallHolder, group: GroupedRecentCall) {
         h.root.translationX = 0f
         h.root.translationY = 0f
-        val group = items[position]
         val item = group.primary
         val accent = UnifiedGlassTokens.trustAccentColor(item.assessment.trustLevel, palette)
 
@@ -228,9 +296,14 @@ class CallLogAdapter(
         h.callBtn.setOnClickListener { onCallClick(item.number) }
     }
 
-    fun getItemAt(pos: Int): GroupedRecentCall? = items.getOrNull(pos)
+    fun getItemAt(pos: Int): GroupedRecentCall? = (rows.getOrNull(pos) as? Row.Call)?.group
 
-    override fun getItemCount(): Int = items.size
+    override fun getItemCount(): Int = rows.size
+
+    private companion object {
+        const val VIEW_HEADER = 0
+        const val VIEW_CALL = 1
+    }
 }
 
 class ContactsAdapter(
@@ -238,31 +311,64 @@ class ContactsAdapter(
     private var palette: UnifiedGlassTokens.Palette,
     private val onTapCall: (ContactItem) -> Unit,
     private val onLongPressActions: (ContactItem, View) -> Unit
-) : RecyclerView.Adapter<ContactsAdapter.ContactHolder>() {
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var items: List<ContactItem> = emptyList()
     private val d = context.resources.displayMetrics.density
     private fun dp(v: Float) = (v * d).toInt()
 
+    private sealed class Row {
+        data class Section(val label: String) : Row()
+        data class Person(val contact: ContactItem) : Row()
+    }
+
+    private var rows: List<Row> = emptyList()
+
+    class SectionHolder(val tv: TextView) : RecyclerView.ViewHolder(tv)
+
+    private fun buildRows(list: List<ContactItem>): List<Row> {
+        val out = ArrayList<Row>(list.size + 30)
+        var last: String? = null
+        for (c in list) {
+            val label = ContactSection.label(c)
+            if (label != last) {
+                out.add(Row.Section(label))
+                last = label
+            }
+            out.add(Row.Person(c))
+        }
+        return out
+    }
+
     fun submitList(newItems: List<ContactItem>, newPalette: UnifiedGlassTokens.Palette = palette) {
         val paletteChanged = newPalette != palette
         palette = newPalette
+        val newRows = buildRows(newItems)
         if (paletteChanged) {
             items = newItems
+            rows = newRows
             notifyDataSetChanged()
             return
         }
-        val oldItems = items
+        val oldRows = rows
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
-            override fun getOldListSize(): Int = oldItems.size
-            override fun getNewListSize(): Int = newItems.size
-            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
-                oldItems[oldPos].id == newItems[newPos].id &&
-                    oldItems[oldPos].normalizedNumber == newItems[newPos].normalizedNumber
+            override fun getOldListSize(): Int = oldRows.size
+            override fun getNewListSize(): Int = newRows.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean {
+                val a = oldRows[oldPos]
+                val b = newRows[newPos]
+                return when {
+                    a is Row.Section && b is Row.Section -> a.label == b.label
+                    a is Row.Person && b is Row.Person ->
+                        a.contact.id == b.contact.id && a.contact.normalizedNumber == b.contact.normalizedNumber
+                    else -> false
+                }
+            }
             override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
-                oldItems[oldPos] == newItems[newPos]
+                oldRows[oldPos] == newRows[newPos]
         }, false)
         items = newItems
+        rows = newRows
         diff.dispatchUpdatesTo(this)
     }
 
@@ -276,7 +382,28 @@ class ContactsAdapter(
         var boundAccent: Int = 0
     ) : RecyclerView.ViewHolder(root)
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ContactHolder {
+    override fun getItemViewType(position: Int): Int =
+        if (rows[position] is Row.Section) VIEW_SECTION else VIEW_PERSON
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        if (viewType == VIEW_SECTION) {
+            val tv = TextView(context).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                letterSpacing = 0.03f
+                setTextColor(palette.textSecondary)
+                setPadding(dp(8f), dp(14f), dp(8f), dp(6f))
+                layoutParams = RecyclerView.LayoutParams(
+                    RecyclerView.LayoutParams.MATCH_PARENT,
+                    RecyclerView.LayoutParams.WRAP_CONTENT
+                )
+            }
+            return SectionHolder(tv)
+        }
+        return createContactHolder()
+    }
+
+    private fun createContactHolder(): ContactHolder {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -285,7 +412,7 @@ class ContactsAdapter(
                 RecyclerView.LayoutParams.MATCH_PARENT,
                 RecyclerView.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f, rimStrength = 0.6f)
         }
         UnifiedGlassTokens.attachSpringPress(row)
 
@@ -347,8 +474,18 @@ class ContactsAdapter(
         return ContactHolder(row, avatarTv, starIcon, nameTv, phoneTv, callBtn)
     }
 
-    override fun onBindViewHolder(h: ContactHolder, position: Int) {
-        val c = items[position]
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val row = rows[position]) {
+            is Row.Section -> {
+                val tv = (holder as SectionHolder).tv
+                tv.text = row.label
+                tv.setTextColor(palette.textSecondary)
+            }
+            is Row.Person -> bindContact(holder as ContactHolder, row.contact)
+        }
+    }
+
+    private fun bindContact(h: ContactHolder, c: ContactItem) {
         val avatarAccent = if (c.isStarred) palette.accentAmber else palette.accentEmerald
         h.avatarTv.text = c.name.firstOrNull()?.uppercase() ?: "?"
         if (h.boundAccent != avatarAccent) {
@@ -368,5 +505,10 @@ class ContactsAdapter(
         h.callBtn.setOnClickListener { onTapCall(c) }
     }
 
-    override fun getItemCount(): Int = items.size
+    override fun getItemCount(): Int = rows.size
+
+    private companion object {
+        const val VIEW_SECTION = 0
+        const val VIEW_PERSON = 1
+    }
 }
