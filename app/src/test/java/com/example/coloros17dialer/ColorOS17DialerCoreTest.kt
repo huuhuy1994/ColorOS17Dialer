@@ -21,6 +21,7 @@ import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
 import com.example.coloros17dialer.core.update.InAppUpdateManager
 import com.example.coloros17dialer.core.util.AppIconStyle
 import com.example.coloros17dialer.core.util.MultiMessengerLauncher
+import com.example.coloros17dialer.core.util.ContactMerger
 import com.example.coloros17dialer.core.util.ContactSection
 import com.example.coloros17dialer.core.util.DayLabel
 import com.example.coloros17dialer.core.util.ZaloLauncher
@@ -413,5 +414,27 @@ class ColorOS17DialerCoreTest {
         assertEquals("Đ", ContactSection.label(contact("Đạt")))
         assertEquals("#", ContactSection.label(contact("*101#")))
         assertEquals("#", ContactSection.label(contact("")))
+    }
+
+    @Test
+    fun mergesContactsWithTheSameName() {
+        fun c(id: Long, name: String, num: String, starred: Boolean = false) =
+            ContactItem(id, name, num, num, "", starred)
+        val merged = ContactMerger.merge(
+            listOf(
+                c(1, "PaPa", "0333867822", true),
+                c(2, "Mẹ", "0967188938", true),
+                c(3, "papa ", "0977748833", false),
+                c(4, "PaPa", "0333867822", false),
+                c(5, "", "111"),
+                c(6, "", "222")
+            )
+        )
+        assertEquals(4, merged.size.toLong())
+        val papa = merged.first { it.name == "PaPa" }
+        assertEquals(1, papa.extraNumbers.size.toLong())
+        assertEquals("0977748833", papa.extraNumbers[0].normalizedNumber)
+        assertTrue(papa.isStarred)
+        assertEquals(listOf(1L, 3L), ContactMerger.allIds(papa))
     }
 }

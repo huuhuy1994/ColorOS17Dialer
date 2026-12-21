@@ -61,7 +61,9 @@ data class ContactItem(
     val phoneNumber: String,
     val normalizedNumber: String,
     val t9Digits: String,
-    val isStarred: Boolean = false
+    val isStarred: Boolean = false,
+    /** Các số khác của cùng một tên (sau khi gộp liên hệ trùng tên). */
+    val extraNumbers: List<ContactItem> = emptyList()
 )
 
 data class RecentCallItem(

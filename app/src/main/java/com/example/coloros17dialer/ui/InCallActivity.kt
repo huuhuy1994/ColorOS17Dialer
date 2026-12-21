@@ -149,6 +149,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
     private lateinit var sensorHintBox: LinearLayout
     private lateinit var sensorHintTv: TextView
+    private var sensorHintFadeScheduled = false
     private lateinit var incomingControlsHost: LinearLayout
     private lateinit var sliderView: IncomingCallSliderView
     private lateinit var activeControlsHost: LinearLayout
@@ -206,7 +207,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
     override fun onResume() {
         super.onResume()
-        CallSessionBus.isInCallUiVisible = true
+        CallSessionBus.updateInCallUiVisible(true)
         CallSessionBus.hideFloatingCapsule()
         if (prefs.gyroParallaxEnabled) {
             val acc = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -223,11 +224,11 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
     override fun onStop() {
         super.onStop()
-        CallSessionBus.isInCallUiVisible = false
+        CallSessionBus.updateInCallUiVisible(false)
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val screenIsOn = pm?.isInteractive != false
         val call = CallSessionBus.activeCall
-        if (call != null && !isFinishing && screenIsOn && prefs.floatingMiniCapsuleEnabled) {
+        if (call != null && screenIsOn && prefs.floatingMiniCapsuleEnabled) {
             @Suppress("DEPRECATION")
             val st = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) call.details.state else call.state
             if (st != Call.STATE_DISCONNECTED) {
@@ -238,7 +239,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     }
 
     override fun onDestroy() {
-        CallSessionBus.isInCallUiVisible = false
+        CallSessionBus.updateInCallUiVisible(false)
         timerHandler.removeCallbacks(timerRunnable)
         timerHandler.removeCallbacks(driveAutoAnswerRunnable)
         if (::vipFlash.isInitialized) vipFlash.stop()
@@ -1319,6 +1320,15 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     "Đặt bàn tự mở loa ngoài  ·  Áp tai về loa thoại"
                 } else {
                     "HD Voice · Khiên AI đang bảo vệ"
+                }
+                if (!sensorHintFadeScheduled) {
+                    sensorHintFadeScheduled = true
+                    sensorHintTv.postDelayed({
+                        sensorHintTv.animate()
+                            .alpha(0f)
+                            .setDuration(if (UnifiedGlassTokens.reduceMotion) 0L else 350L)
+                            .start()
+                    }, 6000L)
                 }
 
                 gestureEngine.startForActiveCall(

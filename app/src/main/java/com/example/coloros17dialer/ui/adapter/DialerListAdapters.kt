@@ -19,6 +19,7 @@ import com.example.coloros17dialer.R
 import com.example.coloros17dialer.core.model.CallerTrustLevel
 import com.example.coloros17dialer.core.model.ContactItem
 import com.example.coloros17dialer.core.model.GroupedRecentCall
+import com.example.coloros17dialer.core.util.ContactMerger
 import com.example.coloros17dialer.core.util.ContactSection
 import com.example.coloros17dialer.core.util.DayLabel
 import com.example.coloros17dialer.ui.glass.UnifiedGlassTokens
@@ -326,7 +327,14 @@ class ContactsAdapter(
 
     class SectionHolder(val tv: TextView) : RecyclerView.ViewHolder(tv)
 
-    private fun buildRows(list: List<ContactItem>): List<Row> {
+    private fun sectionRank(c: ContactItem): Int = when (ContactSection.label(c)) {
+        ContactSection.FAVORITES -> 0
+        "#" -> 2
+        else -> 1
+    }
+
+    private fun buildRows(source: List<ContactItem>): List<Row> {
+        val list = ContactMerger.merge(source).sortedBy { sectionRank(it) }
         val out = ArrayList<Row>(list.size + 30)
         var last: String? = null
         for (c in list) {
@@ -492,9 +500,15 @@ class ContactsAdapter(
             h.boundAccent = avatarAccent
             h.avatarTv.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 19f, tintColor = avatarAccent, tintStrength = 0.42f)
         }
-        h.starIcon.visibility = if (c.isStarred) View.VISIBLE else View.GONE
+        // Mục Yêu thích đã có tiêu đề nhóm riêng nên không cần ngôi sao lặp ở từng dòng.
+        h.starIcon.visibility = View.GONE
         h.nameTv.text = c.name
-        h.phoneTv.text = c.phoneNumber
+        val numbers = listOf(c.phoneNumber) + c.extraNumbers.map { it.phoneNumber }
+        h.phoneTv.text = if (numbers.size <= 2) {
+            numbers.joinToString(" · ")
+        } else {
+            numbers.take(2).joinToString(" · ") + " · +${numbers.size - 2}"
+        }
 
         h.root.setOnClickListener { onLongPressActions(c, h.root) }
         h.root.setOnLongClickListener {
@@ -502,7 +516,9 @@ class ContactsAdapter(
             true
         }
         h.callBtn.contentDescription = "Gọi ${c.name}"
-        h.callBtn.setOnClickListener { onTapCall(c) }
+        h.callBtn.setOnClickListener {
+            if (c.extraNumbers.isEmpty()) onTapCall(c) else onLongPressActions(c, h.root)
+        }
     }
 
     override fun getItemCount(): Int = rows.size

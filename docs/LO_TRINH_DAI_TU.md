@@ -1,6 +1,6 @@
 # Lộ trình đại tu ColorOS17 Dialer
 
-## Đã làm (đã qua kiểm tra kiểu Kotlin và chạy 28 test đơn vị ngoài máy thật)
+## Đã làm (đã qua kiểm tra kiểu Kotlin và chạy 29 test đơn vị ngoài máy thật)
 - Sửa lỗi kiểm tra cập nhật (so sánh phiên bản theo từng thành phần), nhãn phiên bản lấy từ `versionName`.
 - Tab Khiên AI: ô tìm kiếm cài đặt (không phân biệt dấu), thẻ Quyền hệ thống lên đầu khi còn thiếu quyền và tự làm mới khi quay lại app.
 - Cài đặt giao diện: công tắc **Tương phản cao** và **Giảm chuyển động**.
@@ -9,6 +9,9 @@
 - Màn hình gọi: nhãn nút Loa / Mic / Giữ máy đổi theo trạng thái.
 - Nhật ký chia nhóm theo ngày (Hôm nay, Hôm qua, Thứ…), viền thẻ nhẹ hơn.
 - Danh bạ chia nhóm Yêu thích rồi A–Z (có Đ).
+- Cuộc gọi: vuốt quay lại không còn mất chỉ báo. Có thông báo "Đang gọi" (chạm để quay lại, nút Kết thúc, đồng hồ đếm giờ), viên thuốc nổi hiện cả khi vuốt quay lại, và thanh "Đang gọi · chạm để quay lại" ở đầu app.
+- Danh bạ: gộp liên hệ trùng tên thành một dòng (nhiều số), nhóm "#" (mã *101#…) xuống cuối, bỏ ngôi sao lặp ở từng dòng.
+- Dọn mục thừa: dòng gợi ý trong màn hình gọi tự mờ đi sau 6 giây, ẩn nút chọn SIM trên máy một SIM.
 - Vùng đáy: danh sách chạy dưới thanh điều hướng, có lớp mờ dần thay cho đường cắt cứng.
 - CI: bước test chạy chế độ nghiêm ngặt nhưng không chặn việc build APK, có báo cáo test và cảnh báo khi lỗi.
 - Ký APK: CI truyền sẵn `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` từ GitHub Secrets (xem mục dưới).
@@ -26,6 +29,6 @@ Khóa hiện tại và mật khẩu nằm công khai trong repo, nên ai cũng c
 ## Chưa làm (cần chạy thử trên thiết bị thật hoặc quyết định riêng)
 - Tách `MainDialerActivity` (hơn 4.600 dòng) thành từng màn hình, thay luồng `Thread` bằng coroutine.
 - Chuyển chữ giao diện sang `strings.xml` để hỗ trợ Việt/Anh.
-- Danh bạ: gộp số trùng tên thành một dòng, thanh chữ cái A–Z bên cạnh. Nhật ký: thu gọn tìm kiếm khi cuộn.
+- Danh bạ: thanh chữ cái A–Z bên cạnh. Nhật ký: thu gọn tìm kiếm khi cuộn.
 - Test giao diện trên máy ảo, thử trên nhiều dòng máy (Android 10–15, ColorOS, Samsung, Xiaomi), phát hành thử nghiệm dần.
 - Báo cáo spam cộng đồng cần máy chủ riêng.

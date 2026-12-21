@@ -80,6 +80,7 @@ import com.example.coloros17dialer.core.util.AppIconManager
 import com.example.coloros17dialer.core.util.AppShortcutPublisher
 import com.example.coloros17dialer.core.util.MultiMessengerLauncher
 import com.example.coloros17dialer.core.util.AppIconStyle
+import com.example.coloros17dialer.core.util.ContactMerger
 import com.example.coloros17dialer.core.util.ZaloLauncher
 import com.example.coloros17dialer.ui.adapter.CallLogAdapter
 import com.example.coloros17dialer.ui.adapter.CallLogSwipeHelper
@@ -205,6 +206,15 @@ class MainDialerActivity : AppCompatActivity() {
     private var pendingPosterNumber: String = ""
     private val expandedAccordions = mutableSetOf<String>()
     private var permHintShown = false
+    private val callStateListener = object : CallSessionBus.Listener {
+        override fun onCallUpdated(call: android.telecom.Call?, state: Int) {
+            runOnUiThread { updateDynamicCapsuleStatus() }
+        }
+
+        override fun onCallEnded(rawNumber: String, durationMs: Long, wasIncoming: Boolean) {
+            runOnUiThread { updateDynamicCapsuleStatus() }
+        }
+    }
     private var permCardHolder: FrameLayout? = null
     private var permBadgeTv: TextView? = null
     private val searchSavedVisibility = HashMap<View, Int>()
@@ -402,8 +412,14 @@ class MainDialerActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    override fun onPause() {
+        CallSessionBus.removeListener(callStateListener)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        CallSessionBus.addListener(callStateListener)
         updateDynamicCapsuleStatus()
         refreshShieldStats()
         refreshPermissionCardIfShown()
@@ -1142,6 +1158,26 @@ class MainDialerActivity : AppCompatActivity() {
 
     private fun updateDynamicCapsuleStatus() {
         if (!::dynamicCapsuleText.isInitialized) return
+        if (CallSessionBus.hasLiveCall() && !CallSessionBus.isInCallUiVisible) {
+            dynamicCapsuleIcon.setImageResource(R.drawable.ic_phone_filled)
+            dynamicCapsuleIcon.setColorFilter(palette.accentEmerald)
+            dynamicCapsuleText.text = "Đang gọi · chạm để quay lại"
+            dynamicCapsuleView.contentDescription = "Đang trong cuộc gọi. Chạm để quay lại cuộc gọi"
+            dynamicCapsuleView.setOnClickListener {
+                triggerHaptic()
+                try {
+                    startActivity(Intent(this, InCallActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    })
+                } catch (_: Throwable) {
+                }
+            }
+            return
+        }
+        dynamicCapsuleIcon.setImageResource(R.drawable.ic_shield_filled)
+        dynamicCapsuleView.contentDescription = null
+        dynamicCapsuleView.setOnClickListener(null)
+        dynamicCapsuleView.isClickable = false
         if (prefs.shieldEnabled) {
             val schedActive = ShieldScheduleEvaluator.isScheduleActiveNow(prefs.getScheduleConfig())
             dynamicCapsuleIcon.setColorFilter(palette.accentEmerald)
@@ -1212,6 +1248,7 @@ class MainDialerActivity : AppCompatActivity() {
             }
         }
         UnifiedGlassTokens.attachSpringPress(simPill)
+        if (repo.getSimPhoneAccounts().size < 2) simPill.visibility = View.GONE
         headerRow.addView(simPill)
         wrapper.addView(headerRow)
 
@@ -3636,7 +3673,14 @@ class MainDialerActivity : AppCompatActivity() {
             ) { showMultiMessengerSheet(contact.name, contact.normalizedNumber) }
         )
         val isVip = prefs.isVipNumber(contact.normalizedNumber)
-        val contactRows = listOf(
+        val extraCallRows = contact.extraNumbers.map { other ->
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_phone_filled,
+                title = "Gọi ${other.phoneNumber}",
+                accentColor = palette.accentEmerald
+            ) { repo.placeCall(other.normalizedNumber) }
+        }
+        val contactRows = extraCallRows + listOf(
             FloatingGlassContextPopup.MenuRow(
                 iconRes = R.drawable.ic_edit_pen,
                 title = "Sửa tên / số liên hệ"
@@ -3647,7 +3691,9 @@ class MainDialerActivity : AppCompatActivity() {
                 accentColor = palette.accentAmber
             ) {
                 ioExecutor.execute {
-                    val ok = ContactMaintenanceEngine.setContactStarred(this@MainDialerActivity, contact.id, !contact.isStarred)
+                    val ok = ContactMerger.allIds(contact).map {
+                        ContactMaintenanceEngine.setContactStarred(this@MainDialerActivity, it, !contact.isStarred)
+                    }.all { it }
                     runOnUiThread {
                         if (ok) {
                             Toast.makeText(

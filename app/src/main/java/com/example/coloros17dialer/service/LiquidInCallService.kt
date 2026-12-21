@@ -1,6 +1,10 @@
 package com.example.coloros17dialer.service
 
 import android.app.KeyguardManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import androidx.core.app.NotificationCompat
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -52,6 +56,7 @@ class LiquidInCallService : InCallService() {
                 }
             }
             CallSessionBus.notifyUpdated(CallSessionBus.activeCall ?: call, state)
+            refreshOngoingNotification()
 
             if (state == Call.STATE_DISCONNECTED) {
                 CallerVoiceAnnouncer.stop()
@@ -113,11 +118,75 @@ class LiquidInCallService : InCallService() {
     }
 
     override fun onDestroy() {
+        (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(ONGOING_NOTIFICATION_ID)
         CallerVoiceAnnouncer.stop()
         hideFloatingCapsule()
         hideHeadsUpBanner()
         CallSessionBus.inCallService = null
         super.onDestroy()
+    }
+
+    /**
+     * Hiện thông báo "Đang gọi" khi có cuộc gọi đang diễn ra mà màn hình gọi không mở
+     * (ví dụ sau khi vuốt quay lại). Chạm để quay lại cuộc gọi, có nút Kết thúc.
+     */
+    fun refreshOngoingNotification() {
+        mainHandler.post {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return@post
+            val live = CallSessionBus.allCalls.filter {
+                val st = CallSessionBus.getStateOf(it)
+                st != Call.STATE_DISCONNECTED && st != Call.STATE_RINGING
+            }
+            if (live.isEmpty() || CallSessionBus.isInCallUiVisible) {
+                nm.cancel(ONGOING_NOTIFICATION_ID)
+                return@post
+            }
+            if (nm.getNotificationChannel(ONGOING_CHANNEL_ID) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(ONGOING_CHANNEL_ID, "Cuộc gọi đang diễn ra", NotificationManager.IMPORTANCE_LOW).apply {
+                        setShowBadge(false)
+                    }
+                )
+            }
+            val primary = CallSessionBus.activeCall?.takeIf { it in live } ?: live.first()
+            val raw = rawNumberMap[primary].orEmpty()
+            val label = try {
+                if (raw.isEmpty()) "Cuộc gọi" else TelecomRepository(this).evaluateNumber(raw).let {
+                    if (it.categoryLabel.isNotBlank() && it.trustLevel == CallerTrustLevel.CONTACT) it.categoryLabel else it.displayNumber
+                }
+            } catch (_: Throwable) {
+                raw.ifEmpty { "Cuộc gọi" }
+            }
+            val connectedAt = CallSessionBus.callConnectedAtMs
+            val openPi = PendingIntent.getActivity(
+                this, 0,
+                Intent(this, InCallActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val hangupPi = PendingIntent.getBroadcast(
+                this, 1,
+                Intent(this, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_HANGUP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val builder = NotificationCompat.Builder(this, ONGOING_CHANNEL_ID)
+                .setSmallIcon(com.example.coloros17dialer.R.drawable.ic_phone_filled)
+                .setContentTitle("Đang gọi · $label")
+                .setContentText(if (connectedAt > 0L) "Chạm để quay lại cuộc gọi" else "Đang kết nối… Chạm để quay lại")
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(openPi)
+                .addAction(com.example.coloros17dialer.R.drawable.ic_phone_filled, "Kết thúc", hangupPi)
+            if (connectedAt > 0L) {
+                builder.setShowWhen(true).setWhen(connectedAt).setUsesChronometer(true)
+            }
+            try {
+                nm.notify(ONGOING_NOTIFICATION_ID, builder.build())
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     fun showFloatingCapsule(displayName: String) {
@@ -157,6 +226,7 @@ class LiquidInCallService : InCallService() {
 
         call.registerCallback(callCallback)
         CallSessionBus.notifyUpdated(CallSessionBus.activeCall, CallSessionBus.getStateOf(CallSessionBus.activeCall))
+        refreshOngoingNotification()
 
         val prefs = DialerPrefs(this)
         val repo = TelecomRepository(this)
@@ -217,6 +287,7 @@ class LiquidInCallService : InCallService() {
             }
         }
         val next = CallSessionBus.activeCall
+        refreshOngoingNotification()
         if (next == null) {
             CallerVoiceAnnouncer.stop()
             hideFloatingCapsule()
@@ -278,5 +349,10 @@ class LiquidInCallService : InCallService() {
             } catch (_: Throwable) {
             }
         }
+    }
+
+    private companion object {
+        const val ONGOING_CHANNEL_ID = "ongoing_call"
+        const val ONGOING_NOTIFICATION_ID = 7101
     }
 }

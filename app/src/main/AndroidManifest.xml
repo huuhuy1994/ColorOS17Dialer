@@ -172,6 +172,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".service.CallActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.SlateGlassDialerWidgetProvider"
             android:exported="true">
             <intent-filter>

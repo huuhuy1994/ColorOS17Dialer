@@ -60,6 +60,18 @@ object CallSessionBus {
         for (l in listeners) l.onCallEnded(rawNumber, durationMs, wasIncoming)
     }
 
+    /** Cập nhật cờ hiển thị màn hình gọi và làm mới thông báo cuộc gọi đang diễn ra. */
+    fun updateInCallUiVisible(visible: Boolean) {
+        if (isInCallUiVisible == visible) return
+        isInCallUiVisible = visible
+        inCallService?.refreshOngoingNotification()
+    }
+
+    fun hasLiveCall(): Boolean = allCalls.any {
+        val s = getStateOf(it)
+        s != Call.STATE_DISCONNECTED && s != Call.STATE_RINGING
+    }
+
     fun showFloatingCapsule(displayName: String) {
         inCallService?.showFloatingCapsule(displayName)
     }
