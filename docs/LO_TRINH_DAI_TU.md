@@ -1,0 +1,29 @@
+# Lộ trình đại tu ColorOS17 Dialer
+
+## Đã làm (đã qua kiểm tra kiểu Kotlin và chạy 26 test đơn vị ngoài máy thật)
+- Sửa lỗi kiểm tra cập nhật (so sánh phiên bản theo từng thành phần), nhãn phiên bản lấy từ `versionName`.
+- Tab Khiên AI: ô tìm kiếm cài đặt (không phân biệt dấu), thẻ Quyền hệ thống lên đầu khi còn thiếu quyền và tự làm mới khi quay lại app.
+- Cài đặt giao diện: công tắc **Tương phản cao** và **Giảm chuyển động**.
+- Bàn phím: nhãn **ĐÃ XÁC MINH / NGHI NGỜ / CẢNH BÁO** khi gõ số; máy 2 SIM có hai nút **Gọi SIM 1 / SIM 2**.
+- Nhật ký: tích xanh chỉ cho đơn vị đã xác minh, chữ cái đầu cho người trong danh bạ, mũi tên hướng gọi, dòng gọn hơn.
+- Màn hình gọi: nhãn nút Loa / Mic / Giữ máy đổi theo trạng thái.
+- Vùng đáy: danh sách chạy dưới thanh điều hướng, có lớp mờ dần thay cho đường cắt cứng.
+- CI: bước test chạy chế độ nghiêm ngặt nhưng không chặn việc build APK, có báo cáo test và cảnh báo khi lỗi.
+- Ký APK: CI truyền sẵn `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` từ GitHub Secrets (xem mục dưới).
+
+## Việc bạn cần tự làm: đổi khóa ký APK
+Khóa hiện tại và mật khẩu nằm công khai trong repo, nên ai cũng có thể ký một APK giả mạo. Đổi khóa nghĩa là người dùng phải **gỡ rồi cài lại** app một lần (chữ ký khác thì không cài đè được).
+
+1. Trên máy tính: `keytool -genkeypair -v -keystore moi.jks -alias dialer -keyalg RSA -keysize 4096 -validity 10000`
+2. `base64 -w0 moi.jks` rồi dán kết quả vào GitHub Secret `KEYSTORE_BASE64`.
+3. Tạo thêm 3 Secret: `KEYSTORE_PASSWORD`, `KEY_ALIAS` (ví dụ `dialer`), `KEY_PASSWORD`.
+4. Chạy lại workflow. CI sẽ ghi đè file khóa bằng khóa mới và ký bằng mật khẩu trong Secrets.
+5. Cài thử bản mới. Khi chắc chắn chạy ổn, xóa `app/coloros17-dialer-signing.jks` khỏi repo và bỏ mật khẩu mặc định trong `app/build.gradle.kts`.
+6. Lịch sử Git vẫn giữ khóa cũ. Hãy coi khóa cũ là đã lộ và không dùng lại.
+
+## Chưa làm (cần chạy thử trên thiết bị thật hoặc quyết định riêng)
+- Tách `MainDialerActivity` (hơn 4.600 dòng) thành từng màn hình, thay luồng `Thread` bằng coroutine.
+- Chuyển chữ giao diện sang `strings.xml` để hỗ trợ Việt/Anh.
+- Danh bạ: gộp số trùng tên, thanh chữ cái A–Z. Nhật ký: nhóm theo ngày, thu gọn tìm kiếm khi cuộn.
+- Test giao diện trên máy ảo, thử trên nhiều dòng máy (Android 10–15, ColorOS, Samsung, Xiaomi), phát hành thử nghiệm dần.
+- Báo cáo spam cộng đồng cần máy chủ riêng.

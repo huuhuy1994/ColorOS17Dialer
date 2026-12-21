@@ -1701,37 +1701,52 @@ class MainDialerActivity : AppCompatActivity() {
         }
         UnifiedGlassTokens.attachSpringPress(btnCollapse)
 
-        val btnCall = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.25f).apply { marginEnd = gap }
-            background = UnifiedGlassTokens.luminousActionButton(
-                palette.accentEmerald, palette.accentEmeraldDeep, d, radiusDp = 26f
-            )
-            elevation = dpf(6f)
-            addView(vecIcon(R.drawable.ic_phone_filled, 19f, Color.WHITE).apply {
-                (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(7f)
-            })
-            addView(TextView(this@MainDialerActivity).apply {
-                text = "Gọi"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(Color.WHITE)
-            })
-            setOnClickListener {
-                triggerHaptic()
-                if (dialedDigits.isEmpty()) {
-                    val lastNum = cachedRecentCalls.firstOrNull()?.number
-                    if (!lastNum.isNullOrEmpty()) {
-                        dialedDigits.append(lastNum)
-                        refreshDialDisplay()
+        val keypadSimCount = repo.getSimPhoneAccounts().size
+        fun buildKeypadCallButton(slot: Int?, weight: Float, caption: String): LinearLayout {
+            val btn = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight).apply { marginEnd = gap }
+                background = UnifiedGlassTokens.luminousActionButton(
+                    palette.accentEmerald, palette.accentEmeraldDeep, d, radiusDp = 26f
+                )
+                elevation = dpf(6f)
+                contentDescription = if (slot == null) "Gọi" else "Gọi bằng $caption"
+                addView(vecIcon(R.drawable.ic_phone_filled, 19f, Color.WHITE).apply {
+                    (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(7f)
+                })
+                addView(TextView(this@MainDialerActivity).apply {
+                    text = caption
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                })
+                setOnClickListener {
+                    triggerHaptic()
+                    if (dialedDigits.isEmpty()) {
+                        val lastNum = cachedRecentCalls.firstOrNull()?.number
+                        if (!lastNum.isNullOrEmpty()) {
+                            dialedDigits.append(lastNum)
+                            refreshDialDisplay()
+                        }
+                    } else if (slot == null) {
+                        repo.placeCall(dialedDigits.toString())
+                    } else {
+                        repo.placeCall(dialedDigits.toString(), slot)
                     }
-                } else {
-                    repo.placeCall(dialedDigits.toString())
                 }
             }
+            UnifiedGlassTokens.attachSpringPress(btn)
+            return btn
         }
-        UnifiedGlassTokens.attachSpringPress(btnCall)
+        val callButtons = if (keypadSimCount >= 2) {
+            listOf(
+                buildKeypadCallButton(0, 0.95f, "SIM 1"),
+                buildKeypadCallButton(1, 0.95f, "SIM 2")
+            )
+        } else {
+            listOf(buildKeypadCallButton(null, 1.25f, "Gọi"))
+        }
 
         val btnBackspace = LinearLayout(this).apply {
             gravity = Gravity.CENTER
@@ -1755,7 +1770,7 @@ class MainDialerActivity : AppCompatActivity() {
         UnifiedGlassTokens.attachSpringPress(btnBackspace)
 
         actionRow.addView(btnCollapse)
-        actionRow.addView(btnCall)
+        callButtons.forEach { actionRow.addView(it) }
         actionRow.addView(btnBackspace)
         sheet.addView(actionRow)
 

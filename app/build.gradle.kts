@@ -22,9 +22,9 @@ android {
     signingConfigs {
         create("permanent") {
             storeFile = permanentKeystoreFile
-            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "coloros17update"
-            keyAlias = System.getenv("KEY_ALIAS") ?: "coloros17key"
-            keyPassword = System.getenv("KEY_PASSWORD") ?: "coloros17update"
+            storePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "coloros17update"
+            keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "coloros17key"
+            keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "coloros17update"
         }
     }
 
@@ -74,8 +74,8 @@ dependencies {
 }
 
 
-// Unit tests report failures but must not block APK delivery while the
-// pre-existing failing test is investigated.
+// Mặc định test lỗi không chặn build APK. CI chạy bước test riêng với -PstrictTests
+// để báo lỗi rõ ràng (xem .github/workflows/build-apk.yml).
 tasks.withType<Test>().configureEach {
-    ignoreFailures = true
+    ignoreFailures = !project.hasProperty("strictTests")
 }
