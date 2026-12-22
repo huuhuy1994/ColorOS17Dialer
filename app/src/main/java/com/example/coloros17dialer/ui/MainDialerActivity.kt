@@ -207,6 +207,7 @@ class MainDialerActivity : AppCompatActivity() {
     private val expandedAccordions = mutableSetOf<String>()
     private var permHintShown = false
     private var returningToCall = false
+    private var listClearancePx = 0
     private val callStateListener = object : CallSessionBus.Listener {
         override fun onCallUpdated(call: android.telecom.Call?, state: Int) {
             runOnUiThread { updateDynamicCapsuleStatus() }
@@ -870,7 +871,7 @@ class MainDialerActivity : AppCompatActivity() {
             (autoRedialBanner?.layoutParams as? FrameLayout.LayoutParams)?.topMargin = insetTopPx + dp(44f)
             pageHost.setPadding(0, insetTopPx + dp(42f), 0, 0)
             (bottomFadeScrim.layoutParams as FrameLayout.LayoutParams).height = insetBottomPx + dp(130f)
-            val listClearancePx = insetBottomPx + dp(96f)
+            listClearancePx = insetBottomPx + dp(96f)
             tabPages.forEach { page -> if (page != null) applyBottomClearance(page, listClearancePx) }
             (bottomDockRow.layoutParams as FrameLayout.LayoutParams).bottomMargin = insetBottomPx + dp(10f)
             keypadDrawerSheet.setPadding(dp(16f), dp(10f), dp(16f), insetBottomPx + dp(84f))
@@ -1124,6 +1125,7 @@ class MainDialerActivity : AppCompatActivity() {
         val old = tabPages[2]
         if (old != null) pageHost.removeView(old)
         val fresh = buildShieldAndGesturesScreen()
+        applyBottomClearance(fresh, listClearancePx)
         fresh.visibility = if (currentTab == 2) View.VISIBLE else View.GONE
         tabPages[2] = fresh
         pageHost.addView(
