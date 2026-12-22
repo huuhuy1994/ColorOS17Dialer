@@ -149,7 +149,6 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
     private lateinit var sensorHintBox: LinearLayout
     private lateinit var sensorHintTv: TextView
-    private var sensorHintFadeScheduled = false
     private lateinit var incomingControlsHost: LinearLayout
     private lateinit var sliderView: IncomingCallSliderView
     private lateinit var activeControlsHost: LinearLayout
@@ -678,7 +677,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             ),
             listOf(
                 R.drawable.ic_call_note to "Ghi chú",
-                R.drawable.ic_call_auto_speaker to "Loa tự động",
+                R.drawable.ic_call_volume to "Âm lượng",
                 R.drawable.ic_call_hold to "Giữ máy"
             )
         )
@@ -704,6 +703,20 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                         vibrateOnce(14L)
                         handleActiveTileClick(label, tileViews)
                     }
+                    if (label == "Loa ngoài") {
+                        contentDescription = "Loa ngoài. Nhấn giữ để bật hoặc tắt tự động mở loa khi đặt máy xuống"
+                        setOnLongClickListener {
+                            vibrateOnce(20L)
+                            val next = !prefs.gestureSmartSpeakerFlat
+                            prefs.gestureSmartSpeakerFlat = next
+                            Toast.makeText(
+                                this@InCallActivity,
+                                if (next) "Tự động mở loa khi đặt máy xuống: Bật" else "Tự động mở loa khi đặt máy xuống: Tắt",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            true
+                        }
+                    }
                 }
                 UnifiedGlassTokens.attachSpringPress(tile)
                 tile.addView(vecIcon(iconRes, 24f, palette.textPrimary))
@@ -723,12 +736,6 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 r.addView(tile)
             }
             activeGridContainer.addView(r)
-        }
-
-        if (prefs.gestureSmartSpeakerFlat) {
-            tileViews["Loa tự động"]?.background = UnifiedGlassTokens.glassCard(
-                palette, d, radiusDp = 18f, tintColor = palette.accentEmerald, tintStrength = 0.24f
-            )
         }
 
         inlineDtmfContainer = buildInlineDtmfKeypad(d)
@@ -1028,10 +1035,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 setTileActive("Giữ máy", isOnHold)
                 setTileCaption("Giữ máy", if (isOnHold) "Đang giữ máy" else "Giữ máy")
             }
-            "Loa tự động" -> {
-                val next = !prefs.gestureSmartSpeakerFlat
-                prefs.gestureSmartSpeakerFlat = next
-                setTileActive("Loa tự động", next)
+            "Âm lượng" -> {
+                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                if (am != null) LiquidGlassBottomSheet.showCallVolume(this, palette, am)
             }
             "Bàn phím" -> toggleDtmfSmooth(!isDtmfOpen)
             "Ghi chú" -> {
@@ -1148,7 +1154,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             // Title, Subtitle & Trust Badge Pill
             if (assessment.trustLevel == CallerTrustLevel.CONTACT) {
                 tvCallerTitle.text = assessment.categoryLabel
-                tvCallerSubtitle.text = "${assessment.displayNumber} · ${assessment.carrierName}"
+                tvCallerSubtitle.text = "${assessment.displayNumber} · ${assessment.carrierName} · Danh bạ"
                 titleBadgeIcon.visibility = View.VISIBLE
                 titleBadgeIcon.setImageResource(R.drawable.ic_verified_seal)
                 titleBadgeIcon.setColorFilter(accent)
@@ -1156,7 +1162,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 trustPillIcon.setImageResource(R.drawable.ic_status_verified)
             } else if (assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY) {
                 tvCallerTitle.text = assessment.categoryLabel.removePrefix("Đã xác minh · ")
-                tvCallerSubtitle.text = "${assessment.displayNumber} · ${assessment.carrierName}"
+                tvCallerSubtitle.text = "${assessment.displayNumber} · ${assessment.carrierName} · Đã xác minh"
                 titleBadgeIcon.visibility = View.VISIBLE
                 titleBadgeIcon.setImageResource(R.drawable.ic_verified_seal)
                 titleBadgeIcon.setColorFilter(accent)
@@ -1187,6 +1193,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             }
             trustPillTv.setTextColor(accent)
             trustPillIcon.setColorFilter(accent)
+            // Đã có dấu tích cạnh tên và dòng phụ nên số an toàn không cần thêm viên nhãn lặp lại.
+            trustPillBox.visibility = if (assessment.trustLevel == CallerTrustLevel.CONTACT ||
+                assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY) View.GONE else View.VISIBLE
             trustPillBox.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 14f, tintColor = accent, tintStrength = 0.24f)
 
             if (maskPrivateIdentity) {
@@ -1196,6 +1205,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 tvCallerSubtitle.text = "Chế độ Riêng tư Màn hình khóa"
                 titleBadgeIcon.visibility = View.GONE
                 trustPillTv.text = "ĐÃ ẨN THÔNG TIN"
+                trustPillBox.visibility = View.VISIBLE
                 trustPillIcon.setImageResource(R.drawable.ic_lock_privacy)
                 privacyUnlockBtn.visibility = View.VISIBLE
             } else {
@@ -1234,6 +1244,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     assessment.trustLevel != CallerTrustLevel.SCAM_BLOCKED &&
                     assessment.trustLevel != CallerTrustLevel.SUSPICIOUS_ANNOY
 
+                sensorHintTv.visibility = View.VISIBLE
                 sensorHintTv.text = if (allowRaiseAnswer) {
                     "Lật úp tắt tiếng  ·  Đưa lên tai bắt máy"
                 } else {
@@ -1316,20 +1327,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     }
                 }
 
-                sensorHintTv.text = if (prefs.gestureSmartSpeakerFlat) {
-                    "Đặt bàn tự mở loa ngoài  ·  Áp tai về loa thoại"
-                } else {
-                    "HD Voice · Khiên AI đang bảo vệ"
-                }
-                if (!sensorHintFadeScheduled) {
-                    sensorHintFadeScheduled = true
-                    sensorHintTv.postDelayed({
-                        sensorHintTv.animate()
-                            .alpha(0f)
-                            .setDuration(if (UnifiedGlassTokens.reduceMotion) 0L else 350L)
-                            .start()
-                    }, 6000L)
-                }
+                sensorHintTv.visibility = View.GONE
 
                 gestureEngine.startForActiveCall(
                     SmartCallGestureEngine.Config(smartSpeakerFlat = prefs.gestureSmartSpeakerFlat)
@@ -1414,7 +1412,10 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     override fun onPocketStateChanged(inPocket: Boolean) {
         sliderView.isLockedInPocket = inPocket
         runOnUiThread {
-            if (inPocket) sensorHintTv.text = "Đang trong túi quần · Khóa chạm nhầm"
+            if (inPocket) {
+                sensorHintTv.text = "Đang trong túi quần · Khóa chạm nhầm"
+                sensorHintTv.visibility = View.VISIBLE
+            }
         }
     }
 
@@ -1439,11 +1440,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             return try {
                 val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 if (am != null) {
-                    am.adjustSuggestedStreamVolume(
-                        direction,
-                        AudioManager.STREAM_VOICE_CALL,
-                        AudioManager.FLAG_SHOW_UI
-                    )
+                    adjustCallVolume(am, direction)
                     true
                 } else {
                     super.onKeyDown(keyCode, event)
@@ -1465,6 +1462,19 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             lastPowerPressMs = now
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    /** Chỉnh âm lượng cuộc gọi; nếu hệ thống không đổi thì tự đặt giá trị kế tiếp. */
+    private fun adjustCallVolume(am: AudioManager, direction: Int) {
+        val stream = AudioManager.STREAM_VOICE_CALL
+        val before = am.getStreamVolume(stream)
+        am.adjustStreamVolume(stream, direction, AudioManager.FLAG_SHOW_UI)
+        val after = am.getStreamVolume(stream)
+        if (after == before) {
+            val step = if (direction == AudioManager.ADJUST_RAISE) 1 else -1
+            val target = (before + step).coerceIn(am.getStreamMinVolume(stream), am.getStreamMaxVolume(stream))
+            if (target != before) am.setStreamVolume(stream, target, AudioManager.FLAG_SHOW_UI)
+        }
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {

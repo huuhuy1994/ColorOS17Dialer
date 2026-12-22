@@ -72,7 +72,11 @@ object CallSessionBus {
         s != Call.STATE_DISCONNECTED && s != Call.STATE_RINGING
     }
 
+    @Volatile
+    var lastCapsuleLabel: String = "Đang gọi"
+
     fun showFloatingCapsule(displayName: String) {
+        lastCapsuleLabel = displayName
         inCallService?.showFloatingCapsule(displayName)
     }
 

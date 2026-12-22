@@ -11,7 +11,10 @@
 - Danh bạ chia nhóm Yêu thích rồi A–Z (có Đ).
 - Cuộc gọi: vuốt quay lại không còn mất chỉ báo. Có thông báo "Đang gọi" (chạm để quay lại, nút Kết thúc, đồng hồ đếm giờ), viên thuốc nổi hiện cả khi vuốt quay lại, và thanh "Đang gọi · chạm để quay lại" ở đầu app.
 - Danh bạ: gộp liên hệ trùng tên thành một dòng (nhiều số), nhóm "#" (mã *101#…) xuống cuối, bỏ ngôi sao lặp ở từng dòng.
-- Dọn mục thừa: dòng gợi ý trong màn hình gọi tự mờ đi sau 6 giây, ẩn nút chọn SIM trên máy một SIM.
+- Dọn mục thừa: bỏ dòng gợi ý lặp trong màn hình gọi, ẩn nút chọn SIM trên máy một SIM, bỏ viên nhãn xác minh lặp cho số trong danh bạ và đơn vị đã xác minh (đã có dấu tích và dòng phụ).
+- Màn hình gọi: ô "Loa tự động" gộp vào "Loa ngoài" (nhấn giữ để bật hoặc tắt), ô mới "Âm lượng" mở thanh chỉnh âm lượng cuộc gọi; phím âm lượng cứng có phương án dự phòng khi hệ thống không đổi âm lượng.
+- Viên thuốc nổi: có nền đặc, tự ẩn khi đang ở trong app (đã có thanh "Đang gọi") và hiện khi bạn rời sang màn hình khác.
+- Nút SIM ở đầu Nhật ký: mở menu chọn SIM gọi mặc định.
 - Vùng đáy: danh sách chạy dưới thanh điều hướng, có lớp mờ dần thay cho đường cắt cứng.
 - CI: bước test chạy chế độ nghiêm ngặt nhưng không chặn việc build APK, có báo cáo test và cảnh báo khi lỗi.
 - Ký APK: CI truyền sẵn `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` từ GitHub Secrets (xem mục dưới).

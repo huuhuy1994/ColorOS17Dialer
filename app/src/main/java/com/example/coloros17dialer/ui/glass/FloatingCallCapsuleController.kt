@@ -77,7 +77,18 @@ class FloatingCallCapsuleController(private val context: Context) {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12f), dp(8f), dp(8f), dp(8f))
-            background = UnifiedGlassTokens.glassCard(
+            val solidBase = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(26f).toFloat()
+                setColor(
+                    Color.argb(
+                        242,
+                        Color.red(palette.bgBottom),
+                        Color.green(palette.bgBottom),
+                        Color.blue(palette.bgBottom)
+                    )
+                )
+            }
+            val glass = UnifiedGlassTokens.glassCard(
                 palette = palette,
                 density = d,
                 radiusDp = 26f,
@@ -85,6 +96,7 @@ class FloatingCallCapsuleController(private val context: Context) {
                 tintStrength = 0.22f,
                 isCapsuleDock = true
             )
+            background = android.graphics.drawable.LayerDrawable(arrayOf(solidBase, glass))
             elevation = 10f * d
         }
 

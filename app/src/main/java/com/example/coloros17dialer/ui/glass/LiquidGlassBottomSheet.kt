@@ -152,6 +152,90 @@ object LiquidGlassBottomSheet {
         showSheetDialog(context, dialog, sheet, d)
     }
 
+    /** Thanh chỉnh âm lượng cuộc gọi, dùng khi phím cứng không phản hồi. */
+    fun showCallVolume(
+        context: Context,
+        palette: UnifiedGlassTokens.Palette,
+        audioManager: android.media.AudioManager
+    ) {
+        val d = context.resources.displayMetrics.density
+        fun dp(v: Float) = (v * d).toInt()
+        val stream = android.media.AudioManager.STREAM_VOICE_CALL
+        val minVol = audioManager.getStreamMinVolume(stream)
+        val maxVol = audioManager.getStreamMaxVolume(stream)
+
+        val dialog = createDialog(context)
+        val sheet = createSheetContainer(context, palette, d)
+
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(context).apply {
+            text = "Âm lượng cuộc gọi"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val valueTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.accentEmerald)
+        }
+        header.addView(valueTv)
+        sheet.addView(header)
+
+        val seek = android.widget.SeekBar(context).apply {
+            max = maxVol - minVol
+            progress = (audioManager.getStreamVolume(stream) - minVol).coerceIn(0, maxVol - minVol)
+            progressTintList = android.content.res.ColorStateList.valueOf(palette.accentEmerald)
+            thumbTintList = android.content.res.ColorStateList.valueOf(palette.accentEmerald)
+            contentDescription = "Âm lượng cuộc gọi"
+            setPadding(dp(8f), dp(18f), dp(8f), dp(18f))
+        }
+        valueTv.text = "${seek.progress + minVol}/$maxVol"
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    try {
+                        audioManager.setStreamVolume(stream, progress + minVol, 0)
+                    } catch (_: Throwable) {
+                    }
+                }
+                valueTv.text = "${progress + minVol}/$maxVol"
+            }
+
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        sheet.addView(
+            seek,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6f) }
+        )
+
+        val closeBtn = TextView(context).apply {
+            text = "Xong"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(44f)
+            ).apply { topMargin = dp(4f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
+            setOnClickListener { dialog.dismiss() }
+        }
+        UnifiedGlassTokens.attachSpringPress(closeBtn)
+        sheet.addView(closeBtn)
+
+        showSheetDialog(context, dialog, sheet, d)
+    }
+
     fun showTextInput(
         context: Context,
         palette: UnifiedGlassTokens.Palette,

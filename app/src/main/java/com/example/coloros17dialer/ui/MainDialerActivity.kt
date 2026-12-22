@@ -206,6 +206,7 @@ class MainDialerActivity : AppCompatActivity() {
     private var pendingPosterNumber: String = ""
     private val expandedAccordions = mutableSetOf<String>()
     private var permHintShown = false
+    private var returningToCall = false
     private val callStateListener = object : CallSessionBus.Listener {
         override fun onCallUpdated(call: android.telecom.Call?, state: Int) {
             runOnUiThread { updateDynamicCapsuleStatus() }
@@ -414,12 +415,21 @@ class MainDialerActivity : AppCompatActivity() {
 
     override fun onPause() {
         CallSessionBus.removeListener(callStateListener)
+        // Rời app khi đang gọi: hiện viên thuốc nổi để quay lại cuộc gọi từ màn hình khác.
+        if (!returningToCall && CallSessionBus.hasLiveCall() && !CallSessionBus.isInCallUiVisible &&
+            prefs.floatingMiniCapsuleEnabled && !isChangingConfigurations
+        ) {
+            CallSessionBus.showFloatingCapsule(CallSessionBus.lastCapsuleLabel)
+        }
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        returningToCall = false
         CallSessionBus.addListener(callStateListener)
+        // Trong app đã có thanh "Đang gọi" nên ẩn viên thuốc nổi để không chồng lên nhau.
+        if (CallSessionBus.hasLiveCall() && !CallSessionBus.isInCallUiVisible) CallSessionBus.hideFloatingCapsule()
         updateDynamicCapsuleStatus()
         refreshShieldStats()
         refreshPermissionCardIfShown()
@@ -1157,6 +1167,7 @@ class MainDialerActivity : AppCompatActivity() {
     }
 
     private fun updateDynamicCapsuleStatus() {
+        volumeControlStream = if (CallSessionBus.hasLiveCall()) android.media.AudioManager.STREAM_VOICE_CALL else android.media.AudioManager.USE_DEFAULT_STREAM_TYPE
         if (!::dynamicCapsuleText.isInitialized) return
         if (CallSessionBus.hasLiveCall() && !CallSessionBus.isInCallUiVisible) {
             dynamicCapsuleIcon.setImageResource(R.drawable.ic_phone_filled)
@@ -1165,6 +1176,7 @@ class MainDialerActivity : AppCompatActivity() {
             dynamicCapsuleView.contentDescription = "Đang trong cuộc gọi. Chạm để quay lại cuộc gọi"
             dynamicCapsuleView.setOnClickListener {
                 triggerHaptic()
+                returningToCall = true
                 try {
                     startActivity(Intent(this, InCallActivity::class.java).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -1237,11 +1249,35 @@ class MainDialerActivity : AppCompatActivity() {
                 text = if (simCount >= 2) "SIM ${prefs.preferredSimSlot + 1} ▾" else "SIM 1"
             }
             updateSimText()
+            contentDescription = "Chọn SIM gọi mặc định"
             setOnClickListener {
                 triggerHaptic()
                 if (simCount >= 2) {
-                    prefs.preferredSimSlot = if (prefs.preferredSimSlot == 0) 1 else 0
-                    updateSimText()
+                    val simRows = (0 until simCount).map { slot ->
+                        val selected = prefs.preferredSimSlot == slot
+                        FloatingGlassContextPopup.MenuRow(
+                            iconRes = R.drawable.ic_sim_card,
+                            title = if (selected) "SIM ${slot + 1} · đang dùng" else "SIM ${slot + 1}",
+                            accentColor = if (selected) palette.accentEmerald else null
+                        ) {
+                            prefs.preferredSimSlot = slot
+                            updateSimText()
+                            Toast.makeText(
+                                this@MainDialerActivity,
+                                "Cuộc gọi mới sẽ dùng SIM ${slot + 1}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    FloatingGlassContextPopup.show(
+                        context = this@MainDialerActivity,
+                        palette = palette,
+                        anchorView = this,
+                        title = "Gọi mặc định bằng",
+                        subtitle = "Áp dụng cho cuộc gọi mới từ bàn phím và danh bạ",
+                        quickActions = emptyList(),
+                        rows = simRows
+                    )
                 } else {
                     Toast.makeText(this@MainDialerActivity, "Thiết bị đang sử dụng 1 SIM", Toast.LENGTH_SHORT).show()
                 }
