@@ -1364,7 +1364,6 @@ class MainDialerActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
         }
         searchBoxRow.addView(searchEdit)
-        wrapper.addView(searchBoxRow)
 
         val filterRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1410,7 +1409,6 @@ class MainDialerActivity : AppCompatActivity() {
             filterBtns.add(pill)
             filterRow.addView(pill)
         }
-        wrapper.addView(filterRow)
 
         val listHost = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -1420,7 +1418,7 @@ class MainDialerActivity : AppCompatActivity() {
             isVerticalScrollBarEnabled = false
             itemAnimator = null
             clipToPadding = false
-            setPadding(0, 0, 0, dp(24f))
+            setPadding(0, dp(103f), 0, dp(24f))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -1441,28 +1439,6 @@ class MainDialerActivity : AppCompatActivity() {
         rv.adapter = adapter
         callLogAdapter = adapter
 
-        var headerCollapsed = false
-        fun setHeaderCollapsed(collapsed: Boolean) {
-            if (headerCollapsed == collapsed) return
-            headerCollapsed = collapsed
-            val visibility = if (collapsed) View.GONE else View.VISIBLE
-            searchBoxRow.visibility = visibility
-            filterRow.visibility = visibility
-        }
-        rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (!recyclerView.canScrollVertically(-1)) {
-                    setHeaderCollapsed(false)
-                } else if (dy > dp(6f) && recentSearchQuery.isEmpty() &&
-                    recyclerView.computeVerticalScrollOffset() > dp(160f) &&
-                    recyclerView.computeVerticalScrollRange() - recyclerView.height > dp(320f)
-                ) {
-                    setHeaderCollapsed(true)
-                } else if (dy < -dp(18f)) {
-                    setHeaderCollapsed(false)
-                }
-            }
-        })
 
         ItemTouchHelper(
             CallLogSwipeHelper(
@@ -1495,6 +1471,75 @@ class MainDialerActivity : AppCompatActivity() {
 
         listHost.addView(rv)
         listHost.addView(emptyTv)
+
+        // Ô tìm kiếm + bộ lọc nằm đè lên đầu danh sách và trượt theo ngón tay,
+        // nên ẩn/hiện không làm danh sách nhảy.
+        val collapsingHeader = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        collapsingHeader.addView(searchBoxRow)
+        collapsingHeader.addView(filterRow)
+        val headerBg = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.argb(250, Color.red(palette.bgTop), Color.green(palette.bgTop), Color.blue(palette.bgTop)),
+                Color.argb(238, Color.red(palette.bgTop), Color.green(palette.bgTop), Color.blue(palette.bgTop)),
+                Color.argb(0, Color.red(palette.bgTop), Color.green(palette.bgTop), Color.blue(palette.bgTop))
+            )
+        )
+        headerBg.alpha = 0
+        collapsingHeader.background = headerBg
+        listHost.addView(
+            collapsingHeader,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            )
+        )
+        collapsingHeader.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            val height = bottom - top
+            if (height > 0 && rv.paddingTop != height) {
+                rv.post {
+                    val atTop = !rv.canScrollVertically(-1)
+                    rv.setPadding(rv.paddingLeft, height, rv.paddingRight, rv.paddingBottom)
+                    if (atTop) rv.scrollToPosition(0)
+                }
+            }
+        }
+
+        var headerOffset = 0
+        var headerSnap: android.animation.ValueAnimator? = null
+        fun applyHeaderOffset(value: Int) {
+            val height = collapsingHeader.height
+            headerOffset = value.coerceIn(-height, 0)
+            collapsingHeader.translationY = headerOffset.toFloat()
+            collapsingHeader.alpha = if (height == 0) 1f else 1f + 0.7f * headerOffset / height
+        }
+        rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                headerSnap?.cancel()
+                val canScrollUp = recyclerView.canScrollVertically(-1)
+                headerBg.alpha = if (canScrollUp) 255 else 0
+                if (!canScrollUp || recentSearchQuery.isNotEmpty()) {
+                    applyHeaderOffset(0)
+                } else {
+                    applyHeaderOffset(headerOffset - dy)
+                }
+            }
+
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState != RecyclerView.SCROLL_STATE_IDLE) return
+                val height = collapsingHeader.height
+                if (height == 0 || headerOffset == 0 || headerOffset == -height) return
+                // Thả tay giữa chừng: trượt nốt về trạng thái gần nhất.
+                val nearTop = recyclerView.computeVerticalScrollOffset() < height
+                val target = if (nearTop || headerOffset > -height / 2) 0 else -height
+                headerSnap = android.animation.ValueAnimator.ofInt(headerOffset, target).apply {
+                    duration = if (UnifiedGlassTokens.reduceMotion) 0L else 180L
+                    addUpdateListener { applyHeaderOffset(it.animatedValue as Int) }
+                    start()
+                }
+            }
+        })
         wrapper.addView(listHost)
 
         searchEdit.addTextChangedListener(object : TextWatcher {
@@ -2216,12 +2261,28 @@ class MainDialerActivity : AppCompatActivity() {
             normalColor = palette.textSecondary
             activeColor = palette.accentEmerald
             visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(dp(22f), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
+            reduceMotion = UnifiedGlassTokens.reduceMotion
+            layoutParams = FrameLayout.LayoutParams(dp(96f), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
                 bottomMargin = dp(104f)
             }
             onLabelSelected = { label ->
                 val position = adapter.positionOfSection(label)
-                if (position >= 0) (rv.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(position, 0)
+                val manager = rv.layoutManager as? LinearLayoutManager
+                if (position >= 0 && manager != null) {
+                    val goingDown = position > manager.findFirstVisibleItemPosition()
+                    manager.scrollToPositionWithOffset(position, 0)
+                    if (!UnifiedGlassTokens.reduceMotion) {
+                        rv.animate().cancel()
+                        rv.translationY = if (goingDown) dp(16f).toFloat() else -dp(16f).toFloat()
+                        rv.alpha = 0.6f
+                        rv.animate()
+                            .translationY(0f)
+                            .alpha(1f)
+                            .setDuration(170L)
+                            .setInterpolator(android.view.animation.DecelerateInterpolator())
+                            .start()
+                    }
+                }
             }
         }
         adapter.onSectionsChanged = { labels -> indexView.labels = labels }
