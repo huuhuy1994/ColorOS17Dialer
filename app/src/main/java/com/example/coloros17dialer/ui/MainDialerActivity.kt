@@ -1093,37 +1093,45 @@ class MainDialerActivity : AppCompatActivity() {
         val prevView = tabPages[prevIdx]
         val nextView = tabPages[targetIdx] ?: return
 
-        if (animate) {
-            if (prevView != null && prevView.visibility == View.VISIBLE) {
-                prevView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                UnifiedGlassTokens.springTo(prevView, DynamicAnimation.TRANSLATION_X, -dir * dp(12f).toFloat(), 320f, 0.90f)
-                UnifiedGlassTokens.springTo(prevView, DynamicAnimation.ALPHA, 0f, 360f, 0.95f) {
-                    if (currentTab != prevIdx) {
-                        prevView.visibility = View.GONE
-                        prevView.translationX = 0f
-                        prevView.alpha = 1f
-                    }
-                    prevView.setLayerType(View.LAYER_TYPE_NONE, null)
-                }
+        tabPages.forEachIndexed { index, page ->
+            if (page != null && index != prevIdx && index != targetIdx) {
+                page.animate().cancel()
+                page.visibility = View.GONE
+                page.alpha = 1f
             }
-            nextView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
+        nextView.animate().cancel()
+        nextView.translationX = 0f
+        nextView.scaleX = 1f
+        nextView.scaleY = 1f
+
+        if (animate && !UnifiedGlassTokens.reduceMotion) {
+            // Cả ba tab dùng chung một hiệu ứng: trang cũ tắt nhanh rồi trang mới trượt nhẹ lên,
+            // hai trang không chồng bóng lên nhau.
+            prevView?.animate()?.cancel()
             nextView.visibility = View.VISIBLE
             nextView.alpha = 0f
-            nextView.translationX = dir * dp(18f).toFloat()
-            nextView.scaleX = 0.982f
-            nextView.scaleY = 0.982f
-            UnifiedGlassTokens.springTo(nextView, DynamicAnimation.ALPHA, 1f, 300f, 0.94f)
-            UnifiedGlassTokens.springTo(nextView, DynamicAnimation.TRANSLATION_X, 0f, 270f, 0.84f)
-            UnifiedGlassTokens.springTo(nextView, DynamicAnimation.SCALE_X, 1f, 270f, 0.84f)
-            UnifiedGlassTokens.springTo(nextView, DynamicAnimation.SCALE_Y, 1f, 270f, 0.84f) {
-                nextView.setLayerType(View.LAYER_TYPE_NONE, null)
-            }
+            nextView.translationY = dp(14f).toFloat()
+            prevView?.animate()?.alpha(0f)?.setStartDelay(0L)?.setDuration(70L)?.withEndAction {
+                if (currentTab != prevIdx) {
+                    prevView.visibility = View.GONE
+                    prevView.alpha = 1f
+                    prevView.translationX = 0f
+                }
+            }?.start()
+            nextView.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(70L)
+                .setDuration(190L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
         } else {
+            prevView?.animate()?.cancel()
             prevView?.visibility = View.GONE
+            prevView?.alpha = 1f
             nextView.alpha = 1f
-            nextView.translationX = 0f
-            nextView.scaleX = 1f
-            nextView.scaleY = 1f
+            nextView.translationY = 0f
             nextView.visibility = View.VISIBLE
         }
     }
@@ -1266,6 +1274,98 @@ class MainDialerActivity : AppCompatActivity() {
     // =========================================================================
     // TAB 0: UNIFIED CALL LOG HOME (Matches Video Frame 00:00.000!)
     // =========================================================================
+    /**
+     * Thanh tìm kiếm/bộ lọc "trả về nhanh" dùng chung cho cả ba tab: trượt theo ngón tay khi cuộn.
+     * Vùng cuộn được cắt ngay mép dưới thanh, nên thanh không cần nền riêng và không đè lên nội dung.
+     */
+    private fun attachQuickReturnHeader(
+        host: FrameLayout,
+        header: View,
+        scrollable: View,
+        keepVisible: () -> Boolean
+    ) {
+        host.addView(
+            header,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            )
+        )
+        var offset = 0
+        var snap: android.animation.ValueAnimator? = null
+
+        fun updateClip() {
+            if (scrollable.width == 0) return
+            val visibleHeader = (header.height + offset).coerceAtLeast(0)
+            scrollable.clipBounds = android.graphics.Rect(0, visibleHeader, scrollable.width, scrollable.height)
+        }
+
+        fun moveTo(value: Int) {
+            offset = value.coerceIn(-header.height, 0)
+            header.translationY = offset.toFloat()
+            updateClip()
+        }
+
+        fun contentOffset(): Int = when (scrollable) {
+            is RecyclerView -> scrollable.computeVerticalScrollOffset()
+            else -> scrollable.scrollY
+        }
+
+        fun onScrollBy(dy: Int) {
+            snap?.cancel()
+            if (!scrollable.canScrollVertically(-1) || keepVisible()) moveTo(0) else moveTo(offset - dy)
+        }
+
+        fun settle() {
+            val height = header.height
+            if (height == 0 || offset == 0 || offset == -height) return
+            val target = if (contentOffset() < height || offset > -height / 2) 0 else -height
+            snap = android.animation.ValueAnimator.ofInt(offset, target).apply {
+                duration = if (UnifiedGlassTokens.reduceMotion) 0L else 180L
+                addUpdateListener { moveTo(it.animatedValue as Int) }
+                start()
+            }
+        }
+
+        when (scrollable) {
+            is RecyclerView -> scrollable.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    onScrollBy(dy)
+                }
+
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    if (newState == RecyclerView.SCROLL_STATE_IDLE) settle()
+                }
+            })
+            is ScrollView -> {
+                val settleLater = Runnable { settle() }
+                scrollable.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                    onScrollBy(scrollY - oldScrollY)
+                    scrollable.removeCallbacks(settleLater)
+                    scrollable.postDelayed(settleLater, 140L)
+                }
+            }
+        }
+
+        header.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            val height = bottom - top
+            if (height > 0 && scrollable.paddingTop != height) {
+                scrollable.post {
+                    val atTop = !scrollable.canScrollVertically(-1)
+                    (scrollable as? android.view.ViewGroup)?.clipToPadding = false
+                    scrollable.setPadding(scrollable.paddingLeft, height, scrollable.paddingRight, scrollable.paddingBottom)
+                    if (atTop) {
+                        if (scrollable is RecyclerView) scrollable.scrollToPosition(0) else scrollable.scrollTo(0, 0)
+                    }
+                }
+            }
+        }
+        scrollable.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            scrollable.post { updateClip() }
+        }
+    }
+
     private fun buildCallLogHomeScreen(): View {
         val d = resources.displayMetrics.density
         val wrapper = LinearLayout(this).apply {
@@ -1472,74 +1572,10 @@ class MainDialerActivity : AppCompatActivity() {
         listHost.addView(rv)
         listHost.addView(emptyTv)
 
-        // Ô tìm kiếm + bộ lọc nằm đè lên đầu danh sách và trượt theo ngón tay,
-        // nên ẩn/hiện không làm danh sách nhảy.
         val collapsingHeader = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         collapsingHeader.addView(searchBoxRow)
         collapsingHeader.addView(filterRow)
-        val headerBg = android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(
-                Color.argb(250, Color.red(palette.bgTop), Color.green(palette.bgTop), Color.blue(palette.bgTop)),
-                Color.argb(238, Color.red(palette.bgTop), Color.green(palette.bgTop), Color.blue(palette.bgTop)),
-                Color.argb(0, Color.red(palette.bgTop), Color.green(palette.bgTop), Color.blue(palette.bgTop))
-            )
-        )
-        headerBg.alpha = 0
-        collapsingHeader.background = headerBg
-        listHost.addView(
-            collapsingHeader,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP
-            )
-        )
-        collapsingHeader.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
-            val height = bottom - top
-            if (height > 0 && rv.paddingTop != height) {
-                rv.post {
-                    val atTop = !rv.canScrollVertically(-1)
-                    rv.setPadding(rv.paddingLeft, height, rv.paddingRight, rv.paddingBottom)
-                    if (atTop) rv.scrollToPosition(0)
-                }
-            }
-        }
-
-        var headerOffset = 0
-        var headerSnap: android.animation.ValueAnimator? = null
-        fun applyHeaderOffset(value: Int) {
-            val height = collapsingHeader.height
-            headerOffset = value.coerceIn(-height, 0)
-            collapsingHeader.translationY = headerOffset.toFloat()
-            collapsingHeader.alpha = if (height == 0) 1f else 1f + 0.7f * headerOffset / height
-        }
-        rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                headerSnap?.cancel()
-                val canScrollUp = recyclerView.canScrollVertically(-1)
-                headerBg.alpha = if (canScrollUp) 255 else 0
-                if (!canScrollUp || recentSearchQuery.isNotEmpty()) {
-                    applyHeaderOffset(0)
-                } else {
-                    applyHeaderOffset(headerOffset - dy)
-                }
-            }
-
-            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                if (newState != RecyclerView.SCROLL_STATE_IDLE) return
-                val height = collapsingHeader.height
-                if (height == 0 || headerOffset == 0 || headerOffset == -height) return
-                // Thả tay giữa chừng: trượt nốt về trạng thái gần nhất.
-                val nearTop = recyclerView.computeVerticalScrollOffset() < height
-                val target = if (nearTop || headerOffset > -height / 2) 0 else -height
-                headerSnap = android.animation.ValueAnimator.ofInt(headerOffset, target).apply {
-                    duration = if (UnifiedGlassTokens.reduceMotion) 0L else 180L
-                    addUpdateListener { applyHeaderOffset(it.animatedValue as Int) }
-                    start()
-                }
-            }
-        })
+        attachQuickReturnHeader(listHost, collapsingHeader, rv) { recentSearchQuery.isNotEmpty() }
         wrapper.addView(listHost)
 
         searchEdit.addTextChangedListener(object : TextWatcher {
@@ -2226,7 +2262,6 @@ class MainDialerActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
         }
         searchRow.addView(searchBox)
-        wrapper.addView(searchRow)
 
         val host = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -2236,7 +2271,7 @@ class MainDialerActivity : AppCompatActivity() {
             isVerticalScrollBarEnabled = false
             itemAnimator = null
             clipToPadding = false
-            setPadding(0, 0, dp(20f), dp(24f))
+            setPadding(0, dp(62f), dp(20f), dp(24f))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -2263,6 +2298,7 @@ class MainDialerActivity : AppCompatActivity() {
             visibility = View.GONE
             reduceMotion = UnifiedGlassTokens.reduceMotion
             layoutParams = FrameLayout.LayoutParams(dp(96f), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
+                topMargin = dp(62f) // nằm dưới ô tìm kiếm để không bị che chữ đầu
                 bottomMargin = dp(104f)
             }
             onLabelSelected = { label ->
@@ -2303,6 +2339,9 @@ class MainDialerActivity : AppCompatActivity() {
         host.addView(rv)
         host.addView(indexView)
         host.addView(emptyTv)
+        val contactsSearchHeader = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        contactsSearchHeader.addView(searchRow)
+        attachQuickReturnHeader(host, contactsSearchHeader, rv) { contactsSearchQuery.isNotEmpty() }
         wrapper.addView(host)
 
         searchBox.addTextChangedListener(object : TextWatcher {
@@ -2334,8 +2373,12 @@ class MainDialerActivity : AppCompatActivity() {
     private fun buildShieldAndGesturesScreen(): View {
         val d = resources.displayMetrics.density
         val scroll = ScrollView(this).apply {
-            setPadding(dp(16f), dp(2f), dp(16f), dp(12f))
+            setPadding(0, 0, 0, dp(12f))
             isVerticalScrollBarEnabled = false
+        }
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(2f), dp(16f), 0)
         }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2369,9 +2412,14 @@ class MainDialerActivity : AppCompatActivity() {
         shieldSubtitleTv = subTv
         titleStack.addView(subTv)
         heroRow.addView(titleStack)
-        heroRow.tag = "keep"
-        col.addView(heroRow)
-        col.addView(buildSettingsSearchBox(col, d))
+        page.addView(heroRow)
+        val shieldHost = FrameLayout(this)
+        shieldHost.addView(
+            scroll,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        page.addView(shieldHost, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        attachQuickReturnHeader(shieldHost, buildSettingsSearchBox(col, d), scroll) { searchSavedVisibility.isNotEmpty() }
 
         val statsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3137,7 +3185,7 @@ class MainDialerActivity : AppCompatActivity() {
         })
 
         scroll.addView(col)
-        return scroll
+        return page
     }
 
     private fun buildAccordionCard(
@@ -3276,6 +3324,7 @@ class MainDialerActivity : AppCompatActivity() {
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             tag = "keep"
+            setPadding(0, 0, 0, dp(10f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -3310,6 +3359,7 @@ class MainDialerActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: android.text.Editable?) {
                     val query = s?.toString().orEmpty()
                     val hits = filterShieldSettings(col, query)
+                    (col.parent as? ScrollView)?.scrollTo(0, 0)
                     noResult.visibility = if (query.isNotBlank() && hits == 0) View.VISIBLE else View.GONE
                 }
             })
