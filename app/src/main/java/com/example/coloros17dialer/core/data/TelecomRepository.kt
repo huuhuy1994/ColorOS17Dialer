@@ -98,7 +98,8 @@ class TelecomRepository(private val context: Context) {
                 ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
                 ContactsContract.CommonDataKinds.Phone.NUMBER,
-                ContactsContract.CommonDataKinds.Phone.STARRED
+                ContactsContract.CommonDataKinds.Phone.STARRED,
+                ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
             )
             context.contentResolver.query(
                 uri,
@@ -111,6 +112,7 @@ class TelecomRepository(private val context: Context) {
                 val nameIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                 val numIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
                 val starIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.STARRED)
+                val photoIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI)
 
                 while (cursor.moveToNext() && result.size < limit) {
                     val name = cursor.getString(nameIdx)?.trim() ?: continue
@@ -125,7 +127,8 @@ class TelecomRepository(private val context: Context) {
                             phoneNumber = VietnamesePhoneClassifier.formatDisplayNumber(rawNum),
                             normalizedNumber = norm,
                             t9Digits = VietnameseT9Matcher.nameToT9Digits(name),
-                            isStarred = cursor.getInt(starIdx) == 1
+                            isStarred = cursor.getInt(starIdx) == 1,
+                            photoUri = if (photoIdx >= 0) cursor.getString(photoIdx) else null
                         )
                     )
                 }
@@ -270,7 +273,7 @@ class TelecomRepository(private val context: Context) {
 
         val note = prefs.getCallNote(norm)
         if (note.isNotBlank()) {
-            parts.add("Ghi chú: ${note.take(42)}")
+            parts.add("Ghi chú: ${note.take(90)}")
         }
 
         if (hasPermission(Manifest.permission.READ_CALL_LOG)) {

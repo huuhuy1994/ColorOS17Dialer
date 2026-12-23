@@ -149,6 +149,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
     private lateinit var sensorHintBox: LinearLayout
     private lateinit var sensorHintTv: TextView
+    private var quickTrustBtn: View? = null
     private lateinit var incomingControlsHost: LinearLayout
     private lateinit var sliderView: IncomingCallSliderView
     private lateinit var activeControlsHost: LinearLayout
@@ -621,14 +622,46 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         }
         (btnQuickBlock.layoutParams as LinearLayout.LayoutParams).topMargin = 0
 
-        val btnQuickSms = LinearLayout(this).apply {
+        val btnQuickTrust = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(10f) }
+            ).apply { marginEnd = dp(8f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
+            contentDescription = "Thêm số này vào danh sách tin cậy"
+            addView(vecIcon(R.drawable.ic_check_circle, 14f, palette.accentEmerald).apply {
+                (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6f)
+            })
+            addView(TextView(this@InCallActivity).apply {
+                text = "Tin cậy"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.textPrimary)
+            })
+            setOnClickListener {
+                vibrateOnce(20L)
+                val norm = currentAssessment?.normalizedNumber ?: ""
+                if (norm.isNotEmpty()) {
+                    prefs.addVipNumber(norm)
+                    Toast.makeText(this@InCallActivity, "Đã thêm vào danh sách tin cậy", Toast.LENGTH_SHORT).show()
+                    visibility = View.GONE
+                }
+            }
+        }
+        UnifiedGlassTokens.attachSpringPress(btnQuickTrust)
+        quickTrustBtn = btnQuickTrust
+
+        val btnQuickSms = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8f) }
             background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
             addView(vecIcon(R.drawable.ic_sms_quick, 14f, palette.textPrimary).apply {
                 (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6f)
@@ -647,6 +680,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         UnifiedGlassTokens.attachSpringPress(btnQuickSms)
 
         incomingFooterRow.addView(btnQuickSms)
+        incomingFooterRow.addView(btnQuickTrust)
         incomingFooterRow.addView(btnQuickBlock)
         incomingControlsHost.addView(incomingFooterRow)
 
@@ -1196,6 +1230,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             // Đã có dấu tích cạnh tên và dòng phụ nên số an toàn không cần thêm viên nhãn lặp lại.
             trustPillBox.visibility = if (assessment.trustLevel == CallerTrustLevel.CONTACT ||
                 assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY) View.GONE else View.VISIBLE
+            quickTrustBtn?.visibility = if (assessment.trustLevel == CallerTrustLevel.CONTACT ||
+                assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
+                prefs.isVipNumber(assessment.normalizedNumber)) View.GONE else View.VISIBLE
             trustPillBox.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 14f, tintColor = accent, tintStrength = 0.24f)
 
             if (maskPrivateIdentity) {

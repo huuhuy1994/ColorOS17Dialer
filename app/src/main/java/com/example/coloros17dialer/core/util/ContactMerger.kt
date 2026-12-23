@@ -19,7 +19,11 @@ object ContactMerger {
                 val seen = HashSet<String>()
                 seen.add(primary.normalizedNumber)
                 val extras = g.drop(1).filter { seen.add(it.normalizedNumber) }
-                primary.copy(isStarred = g.any { it.isStarred }, extraNumbers = extras)
+                primary.copy(
+                    isStarred = g.any { it.isStarred },
+                    extraNumbers = extras,
+                    photoUri = g.firstNotNullOfOrNull { it.photoUri }
+                )
             }
         }
     }

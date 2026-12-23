@@ -52,6 +52,10 @@ class DialerPrefs(context: Context) {
         get() = prefs.getBoolean("verified_utility_id_enabled", true)
         set(v) = prefs.edit().putBoolean("verified_utility_id_enabled", v).apply()
 
+    var onboardingShown: Boolean
+        get() = prefs.getBoolean("onboarding_v1_shown", false)
+        set(v) = prefs.edit().putBoolean("onboarding_v1_shown", v).apply()
+
     var reduceMotionEnabled: Boolean
         get() = prefs.getBoolean("reduce_motion_enabled", false)
         set(v) = prefs.edit().putBoolean("reduce_motion_enabled", v).apply()

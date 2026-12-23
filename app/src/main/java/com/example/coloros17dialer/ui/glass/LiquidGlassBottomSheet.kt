@@ -293,6 +293,60 @@ object LiquidGlassBottomSheet {
         showSheetDialog(context, dialog, sheet, d)
     }
 
+    /** Tấm kính chứa nội dung tùy ý (dùng cho hướng dẫn thiết lập lần đầu). */
+    fun showContent(
+        context: Context,
+        palette: UnifiedGlassTokens.Palette,
+        title: String,
+        subtitle: String,
+        content: android.view.View,
+        closeLabel: String,
+        onDismiss: () -> Unit
+    ): Dialog {
+        val d = context.resources.displayMetrics.density
+        fun dp(v: Float) = (v * d).toInt()
+        val dialog = createDialog(context)
+        val sheet = createSheetContainer(context, palette, d)
+        sheet.addView(TextView(context).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+        })
+        sheet.addView(TextView(context).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(palette.textSecondary)
+            setPadding(0, dp(6f), 0, dp(10f))
+        })
+        val scroll = android.widget.ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(content)
+        }
+        sheet.addView(
+            scroll,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+        val closeBtn = TextView(context).apply {
+            text = closeLabel
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(46f)
+            ).apply { topMargin = dp(10f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
+            setOnClickListener { dialog.dismiss() }
+        }
+        UnifiedGlassTokens.attachSpringPress(closeBtn)
+        sheet.addView(closeBtn)
+        dialog.setOnDismissListener { onDismiss() }
+        showSheetDialog(context, dialog, sheet, d)
+        return dialog
+    }
+
     fun showTextInput(
         context: Context,
         palette: UnifiedGlassTokens.Palette,

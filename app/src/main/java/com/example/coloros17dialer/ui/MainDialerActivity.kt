@@ -86,6 +86,7 @@ import com.example.coloros17dialer.ui.adapter.CallLogAdapter
 import com.example.coloros17dialer.ui.adapter.CallLogSwipeHelper
 import com.example.coloros17dialer.ui.adapter.ContactsAdapter
 import com.example.coloros17dialer.service.CallSessionBus
+import com.example.coloros17dialer.ui.glass.AlphabetIndexView
 import com.example.coloros17dialer.ui.glass.FloatingGlassContextPopup
 import com.example.coloros17dialer.ui.glass.FloatingGlassDockView
 import com.example.coloros17dialer.widget.SlateGlassDialerWidgetProvider
@@ -208,6 +209,7 @@ class MainDialerActivity : AppCompatActivity() {
     private var permHintShown = false
     private var returningToCall = false
     private var listClearancePx = 0
+    private var onboardingCardHost: FrameLayout? = null
     private var keypadCallLabelTv: TextView? = null
     private var keypadCallHintTv: TextView? = null
     private val callStateListener = object : CallSessionBus.Listener {
@@ -394,6 +396,7 @@ class MainDialerActivity : AppCompatActivity() {
         requestInitialPermissionsAndRoles()
         val openedFromTel = handleIncomingDialIntent(intent)
         rebuildShell()
+        window.decorView.post { maybeShowOnboarding() }
         if (openedFromTel) {
             setKeypadOpen(true, animate = true)
         }
@@ -1438,6 +1441,29 @@ class MainDialerActivity : AppCompatActivity() {
         rv.adapter = adapter
         callLogAdapter = adapter
 
+        var headerCollapsed = false
+        fun setHeaderCollapsed(collapsed: Boolean) {
+            if (headerCollapsed == collapsed) return
+            headerCollapsed = collapsed
+            val visibility = if (collapsed) View.GONE else View.VISIBLE
+            searchBoxRow.visibility = visibility
+            filterRow.visibility = visibility
+        }
+        rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (!recyclerView.canScrollVertically(-1)) {
+                    setHeaderCollapsed(false)
+                } else if (dy > dp(6f) && recentSearchQuery.isEmpty() &&
+                    recyclerView.computeVerticalScrollOffset() > dp(160f) &&
+                    recyclerView.computeVerticalScrollRange() - recyclerView.height > dp(320f)
+                ) {
+                    setHeaderCollapsed(true)
+                } else if (dy < -dp(18f)) {
+                    setHeaderCollapsed(false)
+                }
+            }
+        })
+
         ItemTouchHelper(
             CallLogSwipeHelper(
                 context = this,
@@ -2165,7 +2191,7 @@ class MainDialerActivity : AppCompatActivity() {
             isVerticalScrollBarEnabled = false
             itemAnimator = null
             clipToPadding = false
-            setPadding(0, 0, 0, dp(24f))
+            setPadding(0, 0, dp(20f), dp(24f))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -2186,6 +2212,20 @@ class MainDialerActivity : AppCompatActivity() {
         rv.adapter = adapter
         contactsAdapter = adapter
 
+        val indexView = AlphabetIndexView(this).apply {
+            normalColor = palette.textSecondary
+            activeColor = palette.accentEmerald
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(dp(22f), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
+                bottomMargin = dp(104f)
+            }
+            onLabelSelected = { label ->
+                val position = adapter.positionOfSection(label)
+                if (position >= 0) (rv.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(position, 0)
+            }
+        }
+        adapter.onSectionsChanged = { labels -> indexView.labels = labels }
+
         val emptyTv = TextView(this).apply {
             text = "Không tìm thấy liên hệ phù hợp."
             setTextColor(palette.textSecondary)
@@ -2200,6 +2240,7 @@ class MainDialerActivity : AppCompatActivity() {
         contactsEmptyTv = emptyTv
 
         host.addView(rv)
+        host.addView(indexView)
         host.addView(emptyTv)
         wrapper.addView(host)
 
@@ -3217,7 +3258,53 @@ class MainDialerActivity : AppCompatActivity() {
         return wrap
     }
 
+    private fun maybeShowOnboarding() {
+        if (prefs.onboardingShown || isFinishing || isDestroyed) return
+        val d = resources.displayMetrics.density
+        val (granted, card) = buildColorOsPermissionGuardCard(d)
+        prefs.onboardingShown = true
+        if (granted >= 4) return
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listOf(
+            "1 · Trình gọi mặc định: để nhận và thực hiện cuộc gọi.",
+            "2 · Lọc cuộc gọi rác: chặn trước khi đổ chuông.",
+            "3 · Hiển thị trên màn hình khóa: viên thuốc và cuộc gọi đến khi khóa máy.",
+            "4 · Chạy nền: để hệ thống không tắt ứng dụng."
+        ).forEach { line ->
+            content.addView(TextView(this).apply {
+                text = line
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(palette.textSecondary)
+                setPadding(0, dp(2f), 0, dp(2f))
+            })
+        }
+        val cardHost = FrameLayout(this).apply { addView(card) }
+        content.addView(
+            cardHost,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8f) }
+        )
+        onboardingCardHost = cardHost
+        LiquidGlassBottomSheet.showContent(
+            context = this,
+            palette = palette,
+            title = "Thiết lập trong 4 bước",
+            subtitle = "Chạm Cấp quyền ở từng mục. Bạn có thể làm sau trong tab Khiên AI.",
+            content = content,
+            closeLabel = "Xong"
+        ) {
+            onboardingCardHost = null
+        }
+    }
+
     private fun refreshPermissionCardIfShown() {
+        onboardingCardHost?.let { host ->
+            val (_, card) = buildColorOsPermissionGuardCard(resources.displayMetrics.density)
+            host.removeAllViews()
+            host.addView(card)
+        }
         val holder = permCardHolder ?: return
         val d = resources.displayMetrics.density
         val (granted, card) = buildColorOsPermissionGuardCard(d)

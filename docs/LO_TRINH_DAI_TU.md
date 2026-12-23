@@ -15,6 +15,11 @@
 - Màn hình gọi: ô "Loa tự động" gộp vào "Loa ngoài" (nhấn giữ để bật hoặc tắt), ô mới "Âm lượng" mở thanh chỉnh âm lượng cuộc gọi; phím âm lượng cứng có phương án dự phòng khi hệ thống không đổi âm lượng.
 - Viên thuốc nổi: có nền đặc, tự ẩn khi đang ở trong app (đã có thanh "Đang gọi") và hiện khi bạn rời sang màn hình khác.
 - Nút SIM ở đầu Nhật ký: mở menu chọn SIM gọi mặc định.
+- Bàn phím: một nút "Gọi · SIM n", nhấn giữ để gọi SIM còn lại. Chạm lại tab đang mở để về đầu trang.
+- Danh bạ: thanh chữ cái A–Z cuộn nhanh, ảnh đại diện thật.
+- Nhật ký: ô tìm kiếm và bộ lọc thu gọn khi cuộn.
+- Hướng dẫn 4 bước cấp quyền ở lần mở đầu tiên.
+- Cuộc gọi đến: nút "Tin cậy" thêm số lạ vào danh sách bỏ qua mọi chặn. Ghi chú theo người (đã có sẵn) hiện được nhiều chữ hơn.
 - Vùng đáy: danh sách chạy dưới thanh điều hướng, có lớp mờ dần thay cho đường cắt cứng.
 - CI: bước test chạy chế độ nghiêm ngặt nhưng không chặn việc build APK, có báo cáo test và cảnh báo khi lỗi.
 - Ký APK: CI truyền sẵn `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` từ GitHub Secrets (xem mục dưới).
@@ -32,6 +37,5 @@ Khóa hiện tại và mật khẩu nằm công khai trong repo, nên ai cũng c
 ## Chưa làm (cần chạy thử trên thiết bị thật hoặc quyết định riêng)
 - Tách `MainDialerActivity` (hơn 4.600 dòng) thành từng màn hình, thay luồng `Thread` bằng coroutine.
 - Chuyển chữ giao diện sang `strings.xml` để hỗ trợ Việt/Anh.
-- Danh bạ: thanh chữ cái A–Z bên cạnh. Nhật ký: thu gọn tìm kiếm khi cuộn.
 - Test giao diện trên máy ảo, thử trên nhiều dòng máy (Android 10–15, ColorOS, Samsung, Xiaomi), phát hành thử nghiệm dần.
 - Báo cáo spam cộng đồng cần máy chủ riêng.

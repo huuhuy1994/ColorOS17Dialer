@@ -20,6 +20,7 @@ import com.example.coloros17dialer.core.model.CallerTrustLevel
 import com.example.coloros17dialer.core.model.ContactItem
 import com.example.coloros17dialer.core.model.GroupedRecentCall
 import com.example.coloros17dialer.core.util.ContactMerger
+import com.example.coloros17dialer.ui.glass.CircleBitmapDrawable
 import com.example.coloros17dialer.core.util.ContactSection
 import com.example.coloros17dialer.core.util.DayLabel
 import com.example.coloros17dialer.ui.glass.UnifiedGlassTokens
@@ -327,6 +328,51 @@ class ContactsAdapter(
 
     class SectionHolder(val tv: TextView) : RecyclerView.ViewHolder(tv)
 
+    private val photoCache = android.util.LruCache<String, android.graphics.Bitmap>(150)
+    private val photoExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Gọi mỗi khi danh sách nhóm thay đổi (để vẽ thanh A–Z). */
+    var onSectionsChanged: ((List<String>) -> Unit)? = null
+
+    fun positionOfSection(label: String): Int =
+        rows.indexOfFirst { it is Row.Section && it.label == label }
+
+    private fun notifySections() {
+        onSectionsChanged?.invoke(rows.filterIsInstance<Row.Section>().map { it.label })
+    }
+
+    private fun bindPhoto(h: ContactHolder, uri: String?) {
+        h.avatarTv.tag = uri
+        if (uri.isNullOrEmpty()) return
+        val cached = photoCache.get(uri)
+        if (cached != null) {
+            h.avatarTv.text = ""
+            h.avatarTv.background = CircleBitmapDrawable(cached)
+            h.boundAccent = 0 // lần gắn sau phải vẽ lại nền mặc định
+            return
+        }
+        photoExecutor.execute {
+            val bmp = try {
+                context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use {
+                    android.graphics.BitmapFactory.decodeStream(it)
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            if (bmp != null) {
+                photoCache.put(uri, bmp)
+                mainHandler.post {
+                    if (h.avatarTv.tag == uri) {
+                        h.avatarTv.text = ""
+                        h.avatarTv.background = CircleBitmapDrawable(bmp)
+                        h.boundAccent = 0
+                    }
+                }
+            }
+        }
+    }
+
     private fun sectionRank(c: ContactItem): Int = when (ContactSection.label(c)) {
         ContactSection.FAVORITES -> 0
         "#" -> 2
@@ -356,6 +402,7 @@ class ContactsAdapter(
             items = newItems
             rows = newRows
             notifyDataSetChanged()
+            notifySections()
             return
         }
         val oldRows = rows
@@ -378,6 +425,7 @@ class ContactsAdapter(
         items = newItems
         rows = newRows
         diff.dispatchUpdatesTo(this)
+        notifySections()
     }
 
     class ContactHolder(
@@ -503,6 +551,7 @@ class ContactsAdapter(
         // Mục Yêu thích đã có tiêu đề nhóm riêng nên không cần ngôi sao lặp ở từng dòng.
         h.starIcon.visibility = View.GONE
         h.nameTv.text = c.name
+        bindPhoto(h, c.photoUri)
         val numbers = listOf(c.phoneNumber) + c.extraNumbers.map { it.phoneNumber }
         h.phoneTv.text = if (numbers.size <= 2) {
             numbers.joinToString(" · ")
