@@ -208,6 +208,8 @@ class MainDialerActivity : AppCompatActivity() {
     private var permHintShown = false
     private var returningToCall = false
     private var listClearancePx = 0
+    private var keypadCallLabelTv: TextView? = null
+    private var keypadCallHintTv: TextView? = null
     private val callStateListener = object : CallSessionBus.Listener {
         override fun onCallUpdated(call: android.telecom.Call?, state: Int) {
             runOnUiThread { updateDynamicCapsuleStatus() }
@@ -724,9 +726,11 @@ class MainDialerActivity : AppCompatActivity() {
             tabs = tabs,
             initialTab = currentTab,
             onTabReselected = {
+                triggerHaptic()
                 if (isKeypadOpen) {
-                    triggerHaptic()
                     setKeypadOpen(false, animate = true)
+                } else {
+                    scrollActivePageToTop()
                 }
             }
         ) { targetIdx ->
@@ -1168,6 +1172,45 @@ class MainDialerActivity : AppCompatActivity() {
         }
     }
 
+    /** Nút Gọi trên bàn phím dùng SIM mặc định; nhấn giữ để gọi bằng SIM còn lại. */
+    private fun updateKeypadCallLabels() {
+        val label = keypadCallLabelTv ?: return
+        val hint = keypadCallHintTv ?: return
+        if (repo.getSimPhoneAccounts().size >= 2) {
+            val other = if (prefs.preferredSimSlot == 0) 1 else 0
+            label.text = "Gọi · SIM ${prefs.preferredSimSlot + 1}"
+            hint.text = "Giữ để gọi SIM ${other + 1}"
+            hint.visibility = View.VISIBLE
+        } else {
+            label.text = "Gọi"
+            hint.visibility = View.GONE
+        }
+    }
+
+    /** Chạm lại tab đang mở thì cuộn về đầu trang. */
+    private fun scrollActivePageToTop() {
+        val page = tabPages[currentTab] ?: return
+        fun findScrollable(v: View): View? {
+            if (v is RecyclerView || v is ScrollView) return v
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    val found = findScrollable(v.getChildAt(i))
+                    if (found != null) return found
+                }
+            }
+            return null
+        }
+        val reduce = UnifiedGlassTokens.reduceMotion
+        when (val target = findScrollable(page)) {
+            is RecyclerView -> {
+                val first = (target.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: 0
+                if (reduce || first > 15) target.scrollToPosition(0) else target.smoothScrollToPosition(0)
+            }
+            is ScrollView -> if (reduce) target.scrollTo(0, 0) else target.smoothScrollTo(0, 0)
+            else -> {}
+        }
+    }
+
     private fun updateDynamicCapsuleStatus() {
         volumeControlStream = if (CallSessionBus.hasLiveCall()) android.media.AudioManager.STREAM_VOICE_CALL else android.media.AudioManager.USE_DEFAULT_STREAM_TYPE
         if (!::dynamicCapsuleText.isInitialized) return
@@ -1264,6 +1307,7 @@ class MainDialerActivity : AppCompatActivity() {
                         ) {
                             prefs.preferredSimSlot = slot
                             updateSimText()
+                            updateKeypadCallLabels()
                             Toast.makeText(
                                 this@MainDialerActivity,
                                 "Cuộc gọi mới sẽ dùng SIM ${slot + 1}",
@@ -1777,51 +1821,61 @@ class MainDialerActivity : AppCompatActivity() {
         UnifiedGlassTokens.attachSpringPress(btnCollapse)
 
         val keypadSimCount = repo.getSimPhoneAccounts().size
-        fun buildKeypadCallButton(slot: Int?, weight: Float, caption: String): LinearLayout {
-            val btn = LinearLayout(this).apply {
+        fun placeFromKeypad(slot: Int?) {
+            triggerHaptic()
+            if (dialedDigits.isEmpty()) {
+                val lastNum = cachedRecentCalls.firstOrNull()?.number
+                if (!lastNum.isNullOrEmpty()) {
+                    dialedDigits.append(lastNum)
+                    refreshDialDisplay()
+                }
+            } else if (slot == null) {
+                repo.placeCall(dialedDigits.toString())
+            } else {
+                repo.placeCall(dialedDigits.toString(), slot)
+            }
+        }
+        val callLabelTv = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        }
+        val callHintTv = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(Color.argb(215, 255, 255, 255))
+            gravity = Gravity.CENTER
+        }
+        keypadCallLabelTv = callLabelTv
+        keypadCallHintTv = callHintTv
+        val btnCall = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.9f).apply { marginEnd = gap }
+            background = UnifiedGlassTokens.luminousActionButton(
+                palette.accentEmerald, palette.accentEmeraldDeep, d, radiusDp = 26f
+            )
+            elevation = dpf(6f)
+            contentDescription = "Gọi"
+            val labelRow = LinearLayout(this@MainDialerActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight).apply { marginEnd = gap }
-                background = UnifiedGlassTokens.luminousActionButton(
-                    palette.accentEmerald, palette.accentEmeraldDeep, d, radiusDp = 26f
-                )
-                elevation = dpf(6f)
-                contentDescription = if (slot == null) "Gọi" else "Gọi bằng $caption"
                 addView(vecIcon(R.drawable.ic_phone_filled, 19f, Color.WHITE).apply {
                     (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(7f)
                 })
-                addView(TextView(this@MainDialerActivity).apply {
-                    text = caption
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    setTextColor(Color.WHITE)
-                })
-                setOnClickListener {
-                    triggerHaptic()
-                    if (dialedDigits.isEmpty()) {
-                        val lastNum = cachedRecentCalls.firstOrNull()?.number
-                        if (!lastNum.isNullOrEmpty()) {
-                            dialedDigits.append(lastNum)
-                            refreshDialDisplay()
-                        }
-                    } else if (slot == null) {
-                        repo.placeCall(dialedDigits.toString())
-                    } else {
-                        repo.placeCall(dialedDigits.toString(), slot)
-                    }
+                addView(callLabelTv)
+            }
+            addView(labelRow)
+            addView(callHintTv)
+            setOnClickListener { placeFromKeypad(null) }
+            if (keypadSimCount >= 2) {
+                setOnLongClickListener {
+                    placeFromKeypad(if (prefs.preferredSimSlot == 0) 1 else 0)
+                    true
                 }
             }
-            UnifiedGlassTokens.attachSpringPress(btn)
-            return btn
         }
-        val callButtons = if (keypadSimCount >= 2) {
-            listOf(
-                buildKeypadCallButton(0, 0.95f, "SIM 1"),
-                buildKeypadCallButton(1, 0.95f, "SIM 2")
-            )
-        } else {
-            listOf(buildKeypadCallButton(null, 1.25f, "Gọi"))
-        }
+        UnifiedGlassTokens.attachSpringPress(btnCall)
+        updateKeypadCallLabels()
 
         val btnBackspace = LinearLayout(this).apply {
             gravity = Gravity.CENTER
@@ -1845,7 +1899,7 @@ class MainDialerActivity : AppCompatActivity() {
         UnifiedGlassTokens.attachSpringPress(btnBackspace)
 
         actionRow.addView(btnCollapse)
-        callButtons.forEach { actionRow.addView(it) }
+        actionRow.addView(btnCall)
         actionRow.addView(btnBackspace)
         sheet.addView(actionRow)
 

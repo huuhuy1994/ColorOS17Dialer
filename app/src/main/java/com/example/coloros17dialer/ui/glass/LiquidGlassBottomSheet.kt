@@ -152,7 +152,7 @@ object LiquidGlassBottomSheet {
         showSheetDialog(context, dialog, sheet, d)
     }
 
-    /** Thanh chỉnh âm lượng cuộc gọi, dùng khi phím cứng không phản hồi. */
+    /** Thanh chỉnh âm lượng cuộc gọi, có nút − / + lớn khi phím cứng không phản hồi. */
     fun showCallVolume(
         context: Context,
         palette: UnifiedGlassTokens.Palette,
@@ -179,22 +179,45 @@ object LiquidGlassBottomSheet {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         val valueTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.accentEmerald)
         }
         header.addView(valueTv)
         sheet.addView(header)
 
+        val trackBg = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(8f).toFloat()
+            setColor(Color.argb(70, 255, 255, 255))
+            setSize(0, dp(16f))
+        }
+        val trackFg = android.graphics.drawable.ClipDrawable(
+            android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(8f).toFloat()
+                setColor(palette.accentEmerald)
+                setSize(0, dp(16f))
+            },
+            Gravity.START,
+            android.graphics.drawable.ClipDrawable.HORIZONTAL
+        )
+        val track = android.graphics.drawable.LayerDrawable(arrayOf<android.graphics.drawable.Drawable>(trackBg, trackFg)).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
         val seek = android.widget.SeekBar(context).apply {
             max = maxVol - minVol
             progress = (audioManager.getStreamVolume(stream) - minVol).coerceIn(0, maxVol - minVol)
-            progressTintList = android.content.res.ColorStateList.valueOf(palette.accentEmerald)
-            thumbTintList = android.content.res.ColorStateList.valueOf(palette.accentEmerald)
+            progressDrawable = track
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            splitTrack = false
             contentDescription = "Âm lượng cuộc gọi"
-            setPadding(dp(8f), dp(18f), dp(8f), dp(18f))
+            setPadding(dp(14f), dp(18f), dp(14f), dp(18f))
+            layoutParams = LinearLayout.LayoutParams(0, dp(56f), 1f)
         }
-        valueTv.text = "${seek.progress + minVol}/$maxVol"
+        fun refreshValue() {
+            valueTv.text = "${seek.progress + minVol} / $maxVol"
+        }
+        refreshValue()
         seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
@@ -203,18 +226,52 @@ object LiquidGlassBottomSheet {
                     } catch (_: Throwable) {
                     }
                 }
-                valueTv.text = "${progress + minVol}/$maxVol"
+                refreshValue()
             }
 
             override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
             override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
         })
+
+        fun stepButton(label: String, direction: Int): TextView = TextView(context).apply {
+            text = label
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            setTextColor(palette.textPrimary)
+            contentDescription = if (direction > 0) "Tăng âm lượng" else "Giảm âm lượng"
+            layoutParams = LinearLayout.LayoutParams(dp(52f), dp(52f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 26f)
+            setOnClickListener {
+                try {
+                    audioManager.adjustStreamVolume(
+                        stream,
+                        if (direction > 0) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER,
+                        0
+                    )
+                } catch (_: Throwable) {
+                }
+                seek.progress = (audioManager.getStreamVolume(stream) - minVol).coerceIn(0, maxVol - minVol)
+                refreshValue()
+            }
+        }
+
+        val sliderRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val minusBtn = stepButton("−", -1)
+        val plusBtn = stepButton("+", 1)
+        UnifiedGlassTokens.attachSpringPress(minusBtn)
+        UnifiedGlassTokens.attachSpringPress(plusBtn)
+        sliderRow.addView(minusBtn)
+        sliderRow.addView(seek)
+        sliderRow.addView(plusBtn)
         sheet.addView(
-            seek,
+            sliderRow,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6f) }
+            ).apply { topMargin = dp(10f) }
         )
 
         val closeBtn = TextView(context).apply {
@@ -226,7 +283,7 @@ object LiquidGlassBottomSheet {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(44f)
-            ).apply { topMargin = dp(4f) }
+            ).apply { topMargin = dp(8f) }
             background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
             setOnClickListener { dialog.dismiss() }
         }
