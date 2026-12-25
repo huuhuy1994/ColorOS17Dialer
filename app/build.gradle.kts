@@ -15,7 +15,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 50340 + ciBuildNumber
-        versionName = if (ciBuildNumber > 0) "5.3.$ciBuildNumber" else "5.3.4"
+        versionName = if (ciBuildNumber > 0) "6.0.$ciBuildNumber" else "6.0.0"
         vectorDrawables.useSupportLibrary = true
     }
 

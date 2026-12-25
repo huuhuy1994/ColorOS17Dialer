@@ -47,6 +47,7 @@ import com.example.coloros17dialer.core.util.VipFlashController
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.core.voice.CallerVoiceAnnouncer
 import com.example.coloros17dialer.service.CallSessionBus
+import com.example.coloros17dialer.ui.glass.CircleBitmapDrawable
 import com.example.coloros17dialer.ui.glass.AudioWaveformView
 import com.example.coloros17dialer.ui.glass.IncomingCallSliderView
 import com.example.coloros17dialer.ui.glass.LiquidGlassBottomSheet
@@ -139,6 +140,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     private lateinit var waveRight: AudioWaveformView
 
     private lateinit var medallionView: ShieldMedallionView
+    private var callerAvatar: TextView? = null
+    private var photoLookupNumber: String? = null
+    private var maskCallerPhoto = false
     private lateinit var liveRibbonWave: LiveAudioRibbonWaveView
     private lateinit var tvCallerTitle: TextView
     private lateinit var titleBadgeIcon: ImageView
@@ -468,7 +472,24 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             visibility = View.INVISIBLE
         }
 
-        heroSection.addView(medallionView)
+        val emblemFrame = FrameLayout(this).apply { layoutParams = medallionView.layoutParams }
+        emblemFrame.addView(
+            medallionView,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        val avatarView = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = UnifiedGlassTokens.glassCard(
+                palette, d, radiusDp = 48f, tintColor = palette.accentEmerald, tintStrength = 0.7f
+            )
+            visibility = View.GONE
+        }
+        emblemFrame.addView(avatarView, FrameLayout.LayoutParams(dp(96f), dp(96f), Gravity.CENTER))
+        callerAvatar = avatarView
+        heroSection.addView(emblemFrame)
         heroSection.addView(titleRow)
         heroSection.addView(tvCallerSubtitle)
         preCallContextBox = LinearLayout(this).apply {
@@ -693,6 +714,8 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
             visibility = View.GONE
+            background = UnifiedGlassTokens.keypadSheetSurface(palette, d, 34f)
+            setPadding(dp(10f), dp(14f), dp(10f), dp(10f))
         }
 
         activeGridContainer = LinearLayout(this).apply {
@@ -1228,6 +1251,8 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             trustPillTv.setTextColor(accent)
             trustPillIcon.setColorFilter(accent)
             // Đã có dấu tích cạnh tên và dòng phụ nên số an toàn không cần thêm viên nhãn lặp lại.
+            maskCallerPhoto = false
+            updateCallerAvatar(assessment.normalizedNumber)
             trustPillBox.visibility = if (assessment.trustLevel == CallerTrustLevel.CONTACT ||
                 assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY) View.GONE else View.VISIBLE
             quickTrustBtn?.visibility = if (assessment.trustLevel == CallerTrustLevel.CONTACT ||
@@ -1243,6 +1268,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 titleBadgeIcon.visibility = View.GONE
                 trustPillTv.text = "ĐÃ ẨN THÔNG TIN"
                 trustPillBox.visibility = View.VISIBLE
+                maskCallerPhoto = true
+                photoLookupNumber = null
+                callerAvatar?.visibility = View.GONE
                 trustPillIcon.setImageResource(R.drawable.ic_lock_privacy)
                 privacyUnlockBtn.visibility = View.VISIBLE
             } else {
@@ -1502,6 +1530,56 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     }
 
     /** Chỉnh âm lượng cuộc gọi; nếu hệ thống không đổi thì tự đặt giá trị kế tiếp. */
+    private fun updateCallerAvatar(number: String) {
+        if (number.isEmpty() || number == photoLookupNumber) return
+        photoLookupNumber = number
+        callerAvatar?.visibility = View.GONE
+        Thread {
+            var name: String? = null
+            var photo: android.graphics.Bitmap? = null
+            try {
+                val lookup = android.net.Uri.withAppendedPath(
+                    android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                    android.net.Uri.encode(number)
+                )
+                var photoUri: String? = null
+                contentResolver.query(
+                    lookup,
+                    arrayOf(
+                        android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME,
+                        android.provider.ContactsContract.PhoneLookup.PHOTO_URI
+                    ),
+                    null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        name = cursor.getString(0)
+                        photoUri = cursor.getString(1)
+                    }
+                }
+                val uri = photoUri
+                if (uri != null) {
+                    contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { stream ->
+                        photo = android.graphics.BitmapFactory.decodeStream(stream)
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+            val contactName = name ?: return@Thread
+            val bitmap = photo
+            runOnUiThread {
+                if (photoLookupNumber != number || maskCallerPhoto) return@runOnUiThread
+                val avatarView = callerAvatar ?: return@runOnUiThread
+                if (bitmap != null) {
+                    avatarView.text = ""
+                    avatarView.background = CircleBitmapDrawable(bitmap)
+                } else {
+                    avatarView.text = contactName.trim().firstOrNull()?.uppercase() ?: "?"
+                }
+                avatarView.visibility = View.VISIBLE
+            }
+        }.start()
+    }
+
     private fun adjustCallVolume(am: AudioManager, direction: Int) {
         val stream = AudioManager.STREAM_VOICE_CALL
         val before = am.getStreamVolume(stream)

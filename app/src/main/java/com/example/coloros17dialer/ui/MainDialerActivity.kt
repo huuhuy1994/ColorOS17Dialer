@@ -86,6 +86,8 @@ import com.example.coloros17dialer.ui.adapter.CallLogAdapter
 import com.example.coloros17dialer.ui.adapter.CallLogSwipeHelper
 import com.example.coloros17dialer.ui.adapter.ContactsAdapter
 import com.example.coloros17dialer.service.CallSessionBus
+import com.example.coloros17dialer.ui.glass.CircleBitmapDrawable
+import com.example.coloros17dialer.ui.glass.ShieldRingView
 import com.example.coloros17dialer.ui.glass.AlphabetIndexView
 import com.example.coloros17dialer.ui.glass.FloatingGlassContextPopup
 import com.example.coloros17dialer.ui.glass.FloatingGlassDockView
@@ -143,7 +145,16 @@ class MainDialerActivity : AppCompatActivity() {
     private var lastAppliedBlurStep = -1
 
     // Persistent 3 Tab Pages (0 = Cuộc gọi, 1 = Danh bạ, 2 = Khiên AI)
-    private val tabPages = arrayOfNulls<View>(3)
+    private val tabPages = arrayOfNulls<View>(4)
+    private var builtSettingsPage: View? = null
+    private var favoritesStrip: LinearLayout? = null
+    private var favoritesScroller: View? = null
+    private var shieldRing: ShieldRingView? = null
+    private var shieldRingTitle: TextView? = null
+    private var shieldRingSubtitle: TextView? = null
+    private var shieldRingButton: View? = null
+    private var recentBlockedList: LinearLayout? = null
+    private val thumbCache = HashMap<String, android.graphics.Bitmap>()
     private var currentTab = 0
 
     // Async Cached Data
@@ -223,7 +234,6 @@ class MainDialerActivity : AppCompatActivity() {
     }
     private var permCardHolder: FrameLayout? = null
     private var permBadgeTv: TextView? = null
-    private val searchSavedVisibility = HashMap<View, Int>()
 
     private var insetTopPx = 0
     private var insetBottomPx = 0
@@ -481,6 +491,8 @@ class MainDialerActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 applyRecentCallsFilter()
                 applyContactsFilter()
+                refreshFavoritesStrip()
+                refreshRecentBlockedCard()
                 keypadRefreshFn?.invoke()
                 refreshShieldStats()
             }
@@ -664,6 +676,7 @@ class MainDialerActivity : AppCompatActivity() {
         tabPages[0] = buildCallLogHomeScreen()
         tabPages[1] = buildContactsScreen()
         tabPages[2] = buildShieldAndGesturesScreen()
+        tabPages[3] = builtSettingsPage
 
         tabPages.forEachIndexed { idx, v ->
             if (v != null) {
@@ -719,9 +732,10 @@ class MainDialerActivity : AppCompatActivity() {
         }
 
         val tabs = listOf(
-            R.drawable.ic_nav_recents to "Cuộc gọi",
+            R.drawable.ic_nav_recents to "Gần đây",
             R.drawable.ic_nav_contacts to "Danh bạ",
-            R.drawable.ic_nav_shield to "Khiên AI"
+            R.drawable.ic_nav_shield to "Khiên",
+            R.drawable.ic_sliders to "Cài đặt"
         )
         floatingDock = FloatingGlassDockView(
             context = this,
@@ -1150,6 +1164,19 @@ class MainDialerActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+        tabPages[3]?.let { pageHost.removeView(it) }
+        builtSettingsPage?.let { settings ->
+            applyBottomClearance(settings, listClearancePx)
+            settings.visibility = if (currentTab == 3) View.VISIBLE else View.GONE
+            tabPages[3] = settings
+            pageHost.addView(
+                settings,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
         updateDynamicCapsuleStatus()
     }
 
@@ -1378,7 +1405,7 @@ class MainDialerActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         headerRow.addView(TextView(this).apply {
-            text = "Cuộc gọi"
+            text = "Gần đây"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
@@ -1574,6 +1601,7 @@ class MainDialerActivity : AppCompatActivity() {
 
         val collapsingHeader = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         collapsingHeader.addView(searchBoxRow)
+        collapsingHeader.addView(buildFavoritesStrip())
         collapsingHeader.addView(filterRow)
         attachQuickReturnHeader(listHost, collapsingHeader, rv) { recentSearchQuery.isNotEmpty() }
         wrapper.addView(listHost)
@@ -2287,6 +2315,10 @@ class MainDialerActivity : AppCompatActivity() {
             onLongPressActions = { c, anchor ->
                 triggerHaptic()
                 showContactActionsSheet(c, anchor)
+            },
+            onOpenDetail = { c ->
+                triggerHaptic()
+                showContactDetail(c)
             }
         )
         rv.adapter = adapter
@@ -2357,6 +2389,292 @@ class MainDialerActivity : AppCompatActivity() {
         return wrapper
     }
 
+    private fun showContactDetail(contact: ContactItem) {
+        val numbers = (listOf(contact) + contact.extraNumbers).map { it.normalizedNumber }.toSet()
+        val history = cachedRecentCalls.filter { it.assessment.normalizedNumber in numbers }
+        ContactDetailDialog.show(
+            activity = this,
+            palette = palette,
+            contact = contact,
+            history = history,
+            simCount = repo.getSimPhoneAccounts().size,
+            actions = ContactDetailActions(
+                call = { number, slot ->
+                    triggerHaptic()
+                    if (slot == null) repo.placeCall(number) else repo.placeCall(number, slot)
+                },
+                sms = { number -> ZaloLauncher.openSmsComposer(this, number) },
+                zalo = { number -> ZaloLauncher.openZaloChat(this, number) },
+                toggleStar = {
+                    ioExecutor.execute {
+                        val ok = ContactMerger.allIds(contact).map {
+                            ContactMaintenanceEngine.setContactStarred(this@MainDialerActivity, it, !contact.isStarred)
+                        }.all { it }
+                        runOnUiThread {
+                            if (ok) refreshDataAsync()
+                            else Toast.makeText(this@MainDialerActivity, "Chưa đổi được mục Yêu thích", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                edit = { showEditContactSheet(contact) },
+                block = { number ->
+                    prefs.addBlockedNumber(number)
+                    prefs.saveUserTag(number, "Đã chặn thủ công", CallerTrustLevel.SCAM_BLOCKED)
+                    Toast.makeText(this, "Đã chặn ${contact.name}", Toast.LENGTH_SHORT).show()
+                    refreshDataAsync()
+                },
+                loadNote = { number -> prefs.getCallNote(number) },
+                saveNote = { number, note -> prefs.saveCallNote(number, note) },
+                bindPhoto = { view, uri -> bindThumbnail(view, uri) }
+            )
+        )
+    }
+
+    private fun bindThumbnail(target: TextView, uri: String?) {
+        if (uri.isNullOrEmpty()) return
+        target.tag = uri
+        val cached = thumbCache[uri]
+        if (cached != null) {
+            target.text = ""
+            target.background = CircleBitmapDrawable(cached)
+            return
+        }
+        ioExecutor.execute {
+            val bitmap = try {
+                contentResolver.openInputStream(android.net.Uri.parse(uri))?.use {
+                    android.graphics.BitmapFactory.decodeStream(it)
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            if (bitmap != null) {
+                runOnUiThread {
+                    thumbCache[uri] = bitmap
+                    if (target.tag == uri) {
+                        target.text = ""
+                        target.background = CircleBitmapDrawable(bitmap)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Hàng liên hệ yêu thích: chạm để gọi, nhấn giữ để xem chi tiết. */
+    private fun buildFavoritesStrip(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(2f), 0, dp(8f))
+        }
+        val scroller = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            addView(row)
+        }
+        favoritesStrip = row
+        favoritesScroller = scroller
+        refreshFavoritesStrip()
+        return scroller
+    }
+
+    private fun refreshFavoritesStrip() {
+        val row = favoritesStrip ?: return
+        val favorites = ContactMerger.merge(cachedContacts).filter { it.isStarred }.take(12)
+        favoritesScroller?.visibility = if (favorites.isEmpty()) View.GONE else View.VISIBLE
+        row.removeAllViews()
+        val d = resources.displayMetrics.density
+        for (contact in favorites) {
+            val avatar = TextView(this).apply {
+                gravity = Gravity.CENTER
+                text = contact.name.trim().firstOrNull()?.uppercase() ?: "?"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = UnifiedGlassTokens.glassCard(
+                    palette, d, radiusDp = 27f, tintColor = palette.accentAmber, tintStrength = 0.45f
+                )
+            }
+            bindThumbnail(avatar, contact.photoUri)
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                contentDescription = "Gọi ${contact.name}. Nhấn giữ để xem chi tiết"
+                addView(avatar, LinearLayout.LayoutParams(dp(54f), dp(54f)))
+                addView(TextView(this@MainDialerActivity).apply {
+                    text = contact.name
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTextColor(palette.textPrimary)
+                    setPadding(0, dp(5f), 0, 0)
+                })
+                setOnClickListener {
+                    triggerHaptic()
+                    repo.placeCall(contact.normalizedNumber)
+                }
+                setOnLongClickListener {
+                    triggerHaptic()
+                    showContactDetail(contact)
+                    true
+                }
+            }
+            UnifiedGlassTokens.attachSpringPress(item)
+            row.addView(item, LinearLayout.LayoutParams(dp(68f), LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    /** Thẻ tổng quan mức bảo vệ ở đầu tab Khiên. */
+    private fun buildShieldStatusCard(d: Float): View {
+        val ring = ShieldRingView(this).apply {
+            accentColor = palette.accentEmerald
+            trackColor = if (palette.isDark) Color.argb(60, 255, 255, 255) else Color.argb(40, 0, 0, 0)
+            textColor = palette.textPrimary
+        }
+        val title = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+        }
+        val subtitle = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(palette.textSecondary)
+            setPadding(0, dp(3f), 0, 0)
+        }
+        val button = TextView(this).apply {
+            text = "Cấp quyền"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+            setPadding(dp(18f), 0, dp(18f), 0)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f, tintColor = palette.accentAmber, tintStrength = 0.4f)
+            setOnClickListener {
+                triggerHaptic()
+                switchToTab(3, animate = true)
+            }
+        }
+        UnifiedGlassTokens.attachSpringPress(button)
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(title)
+            addView(subtitle)
+            addView(button, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36f)).apply { topMargin = dp(10f) })
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), dp(16f), dp(16f), dp(16f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 22f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10f) }
+            addView(ring, LinearLayout.LayoutParams(dp(84f), dp(84f)).apply { marginEnd = dp(16f) })
+            addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        shieldRing = ring
+        shieldRingTitle = title
+        shieldRingSubtitle = subtitle
+        shieldRingButton = button
+        refreshShieldStatusCard()
+        return card
+    }
+
+    private fun refreshShieldStatusCard() {
+        val ring = shieldRing ?: return
+        val granted = buildColorOsPermissionGuardCard(resources.displayMetrics.density).first
+        ring.granted = granted
+        shieldRingTitle?.text = when {
+            granted >= 4 -> "Bảo vệ đầy đủ"
+            granted >= 2 -> "Gần đủ bảo vệ"
+            else -> "Chưa đủ bảo vệ"
+        }
+        shieldRingSubtitle?.text = if (granted >= 4) "Đã cấp đủ 4 quyền" else "Còn thiếu ${4 - granted} quyền"
+        shieldRingButton?.visibility = if (granted >= 4) View.GONE else View.VISIBLE
+    }
+
+    private fun buildRecentBlockedCard(d: Float): View {
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8f) }
+            addView(TextView(this@MainDialerActivity).apply {
+                text = "Vừa chặn"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(palette.textPrimary)
+            })
+            addView(list)
+        }
+        recentBlockedList = list
+        refreshRecentBlockedCard()
+        return card
+    }
+
+    private fun refreshRecentBlockedCard() {
+        val list = recentBlockedList ?: return
+        list.removeAllViews()
+        val d = resources.displayMetrics.density
+        val blocked = cachedRecentCalls
+            .filter { it.assessment.trustLevel == CallerTrustLevel.SCAM_BLOCKED }
+            .distinctBy { it.assessment.normalizedNumber }
+            .take(3)
+        if (blocked.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "Chưa có cuộc gọi nào bị chặn gần đây"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(palette.textSecondary)
+                setPadding(0, dp(6f), 0, 0)
+            })
+            return
+        }
+        for (item in blocked) {
+            val texts = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@MainDialerActivity).apply {
+                    text = item.assessment.displayNumber
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                    setTextColor(palette.textPrimary)
+                })
+                addView(TextView(this@MainDialerActivity).apply {
+                    text = item.assessment.categoryLabel
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(palette.textSecondary)
+                })
+            }
+            val unblock = TextView(this).apply {
+                text = "Bỏ chặn"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(palette.accentEmerald)
+                setPadding(dp(14f), 0, dp(14f), 0)
+                background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 17f)
+                setOnClickListener {
+                    triggerHaptic()
+                    val number = item.assessment.normalizedNumber
+                    prefs.removeBlockedNumber(number)
+                    prefs.removeUserTag(number)
+                    Toast.makeText(this@MainDialerActivity, "Đã bỏ chặn ${item.assessment.displayNumber}", Toast.LENGTH_SHORT).show()
+                    refreshDataAsync()
+                }
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8f), 0, 0)
+                addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(unblock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34f)))
+            }
+            list.addView(row)
+        }
+    }
+
     private fun applyContactsFilter() {
         val cleanQ = VietnameseT9Matcher.stripVietnameseAccents(contactsSearchQuery.trim())
         val filtered = if (cleanQ.isEmpty()) cachedContacts else cachedContacts.filter {
@@ -2413,13 +2731,37 @@ class MainDialerActivity : AppCompatActivity() {
         titleStack.addView(subTv)
         heroRow.addView(titleStack)
         page.addView(heroRow)
-        val shieldHost = FrameLayout(this)
-        shieldHost.addView(
-            scroll,
+        page.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // Trang Cài đặt: cùng phong cách kính, ô tìm kiếm cuộn kiểu chung.
+        val settingsPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(2f), dp(16f), 0)
+        }
+        settingsPage.addView(TextView(this).apply {
+            text = "Cài đặt"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+            setPadding(0, dp(4f), 0, dp(8f))
+        })
+        val settingsScroll = ScrollView(this).apply {
+            setPadding(0, 0, 0, dp(12f))
+            isVerticalScrollBarEnabled = false
+        }
+        val settingsCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val settingsHost = FrameLayout(this)
+        settingsHost.addView(
+            settingsScroll,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
-        page.addView(shieldHost, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        attachQuickReturnHeader(shieldHost, buildSettingsSearchBox(col, d), scroll) { searchSavedVisibility.isNotEmpty() }
+        settingsPage.addView(settingsHost, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val settingsSaved = HashMap<View, Int>()
+        attachQuickReturnHeader(settingsHost, buildSettingsSearchBox(settingsCol, d, settingsSaved), settingsScroll) {
+            settingsSaved.isNotEmpty()
+        }
+        settingsScroll.addView(settingsCol)
+        builtSettingsPage = settingsPage
 
         val statsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2456,7 +2798,9 @@ class MainDialerActivity : AppCompatActivity() {
         }
         shieldWeeklyChart = weeklyChart
         statsCard.addView(weeklyChart)
+        col.addView(buildShieldStatusCard(d))
         col.addView(statsCard)
+        col.addView(buildRecentBlockedCard(d))
 
         col.addView(buildGlassToggleCard(
             iconRes = R.drawable.ic_shield_check,
@@ -2595,13 +2939,13 @@ class MainDialerActivity : AppCompatActivity() {
         ) { content ->
             content.addView(permHolder)
         }
-        if (permGrantedCount < 4) col.addView(permAccordion)
+        if (permGrantedCount < 4) settingsCol.addView(permAccordion)
 
-        col.addView(buildAccordionCard(
+        settingsCol.addView(buildAccordionCard(
             key = "v40_breakthroughs",
             iconRes = R.drawable.ic_chart_shield,
-            title = "Siêu tiện ích v5.0 (Heads-Up · Riêng tư · Poster)",
-            badgeText = "v${currentVersionName()} Đồng bộ",
+            title = "Cuộc gọi & riêng tư",
+            badgeText = "Tùy chỉnh",
             badgeColor = palette.accentEmerald
         ) { content ->
             content.addView(buildGlassToggleCard(
@@ -2770,7 +3114,7 @@ class MainDialerActivity : AppCompatActivity() {
             content.addView(vipAndAuditRow)
         })
 
-        col.addView(buildAccordionCard(
+        settingsCol.addView(buildAccordionCard(
             key = "gestures_7",
             iconRes = R.drawable.ic_gesture_flip,
             title = "7 Cử chỉ cảm biến thông minh",
@@ -2933,7 +3277,7 @@ class MainDialerActivity : AppCompatActivity() {
             content.addView(btnPickSchedule)
         })
 
-        col.addView(buildAccordionCard(
+        settingsCol.addView(buildAccordionCard(
             key = "smart_utilities",
             iconRes = R.drawable.ic_speed_dial,
             title = "Tiện ích thông minh & Quay số nhanh",
@@ -3172,9 +3516,9 @@ class MainDialerActivity : AppCompatActivity() {
             content.addView(sysSyncRow)
         })
 
-        if (permGrantedCount == 4) col.addView(permAccordion)
+        if (permGrantedCount == 4) settingsCol.addView(permAccordion)
 
-        col.addView(buildAccordionCard(
+        settingsCol.addView(buildAccordionCard(
             key = "glass_studio",
             iconRes = R.drawable.ic_sliders,
             title = "Biểu tượng App · Giao diện & Sao lưu",
@@ -3288,18 +3632,18 @@ class MainDialerActivity : AppCompatActivity() {
     }
 
     /** Lọc các thẻ cài đặt theo từ khóa (không phân biệt dấu); trả về số thẻ khớp. */
-    private fun filterShieldSettings(col: LinearLayout, rawQuery: String): Int {
+    private fun filterShieldSettings(col: LinearLayout, rawQuery: String, saved: HashMap<View, Int>): Int {
         val q = foldForSearch(rawQuery.trim())
         if (q.isEmpty()) {
-            for ((v, vis) in searchSavedVisibility) v.visibility = vis
-            searchSavedVisibility.clear()
+            for ((v, vis) in saved) v.visibility = vis
+            saved.clear()
             return 0
         }
         var hits = 0
         for (i in 0 until col.childCount) {
             val child = col.getChildAt(i)
             if (child.tag == "keep") continue
-            if (!searchSavedVisibility.containsKey(child)) searchSavedVisibility[child] = child.visibility
+            if (!saved.containsKey(child)) saved[child] = child.visibility
             if (child.tag == "acc" && child is LinearLayout && child.childCount > 1) {
                 val body = child.getChildAt(1)
                 val sb = StringBuilder()
@@ -3307,7 +3651,7 @@ class MainDialerActivity : AppCompatActivity() {
                 if (foldForSearch(sb.toString()).contains(q)) {
                     hits++
                     child.visibility = View.VISIBLE
-                    if (!searchSavedVisibility.containsKey(body)) searchSavedVisibility[body] = body.visibility
+                    if (!saved.containsKey(body)) saved[body] = body.visibility
                     body.visibility = View.VISIBLE
                 } else {
                     child.visibility = View.GONE
@@ -3319,8 +3663,8 @@ class MainDialerActivity : AppCompatActivity() {
         return hits
     }
 
-    private fun buildSettingsSearchBox(col: LinearLayout, d: Float): View {
-        searchSavedVisibility.clear()
+    private fun buildSettingsSearchBox(col: LinearLayout, d: Float, saved: HashMap<View, Int>): View {
+        saved.clear()
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             tag = "keep"
@@ -3358,7 +3702,7 @@ class MainDialerActivity : AppCompatActivity() {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: android.text.Editable?) {
                     val query = s?.toString().orEmpty()
-                    val hits = filterShieldSettings(col, query)
+                    val hits = filterShieldSettings(col, query, saved)
                     (col.parent as? ScrollView)?.scrollTo(0, 0)
                     noResult.visibility = if (query.isNotBlank() && hits == 0) View.VISIBLE else View.GONE
                 }
@@ -3411,6 +3755,7 @@ class MainDialerActivity : AppCompatActivity() {
     }
 
     private fun refreshPermissionCardIfShown() {
+        refreshShieldStatusCard()
         onboardingCardHost?.let { host ->
             val (_, card) = buildColorOsPermissionGuardCard(resources.displayMetrics.density)
             host.removeAllViews()

@@ -312,7 +312,8 @@ class ContactsAdapter(
     private val context: Context,
     private var palette: UnifiedGlassTokens.Palette,
     private val onTapCall: (ContactItem) -> Unit,
-    private val onLongPressActions: (ContactItem, View) -> Unit
+    private val onLongPressActions: (ContactItem, View) -> Unit,
+    private val onOpenDetail: ((ContactItem) -> Unit)? = null
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var items: List<ContactItem> = emptyList()
@@ -559,7 +560,10 @@ class ContactsAdapter(
             numbers.take(2).joinToString(" · ") + " · +${numbers.size - 2}"
         }
 
-        h.root.setOnClickListener { onLongPressActions(c, h.root) }
+        h.root.setOnClickListener {
+            val open = onOpenDetail
+            if (open != null) open(c) else onLongPressActions(c, h.root)
+        }
         h.root.setOnLongClickListener {
             onLongPressActions(c, h.root)
             true

@@ -1,5 +1,13 @@
 # Lộ trình đại tu ColorOS17 Dialer
 
+## Bản 6.0 (giữ phong cách kính lỏng ColorOS 17)
+- Thanh điều hướng 4 tab: Gần đây · Danh bạ · Khiên · Cài đặt.
+- Gần đây: hàng liên hệ yêu thích (chạm để gọi, nhấn giữ xem chi tiết).
+- Danh bạ: chạm mở màn chi tiết liên hệ (gọi theo SIM, SMS, Zalo, ghi chú, lịch sử, sửa, chặn); nhấn giữ mở menu nhanh.
+- Khiên: vòng tiến độ quyền, mục Vừa chặn (bỏ chặn một chạm); công tắc chuyển sang tab Cài đặt.
+- Đang gọi: ảnh hoặc chữ cái người gọi, khay điều khiển kiểu tấm kính.
+- Số phiên bản 6.0.x.
+
 ## Đã làm (đã qua kiểm tra kiểu Kotlin và chạy 29 test đơn vị ngoài máy thật)
 - Sửa lỗi kiểm tra cập nhật (so sánh phiên bản theo từng thành phần), nhãn phiên bản lấy từ `versionName`.
 - Tab Khiên AI: ô tìm kiếm cài đặt (không phân biệt dấu), thẻ Quyền hệ thống lên đầu khi còn thiếu quyền và tự làm mới khi quay lại app.
