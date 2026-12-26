@@ -232,7 +232,8 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val screenIsOn = pm?.isInteractive != false
         val call = CallSessionBus.activeCall
-        if (call != null && screenIsOn && prefs.floatingMiniCapsuleEnabled) {
+        // Main được onResume trước khi màn hình gọi onStop, nên phải kiểm tra cờ này.
+        if (call != null && screenIsOn && prefs.floatingMiniCapsuleEnabled && !CallSessionBus.isMainUiVisible) {
             @Suppress("DEPRECATION")
             val st = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) call.details.state else call.state
             if (st != Call.STATE_DISCONNECTED) {

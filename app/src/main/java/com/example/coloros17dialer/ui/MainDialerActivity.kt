@@ -218,6 +218,7 @@ class MainDialerActivity : AppCompatActivity() {
     private var pendingPosterNumber: String = ""
     private val expandedAccordions = mutableSetOf<String>()
     private var permHintShown = false
+    private val dismissRedialOffer = Runnable { if (!autoRedialActiveLoop) stopAutoRedial() }
     private var returningToCall = false
     private var listClearancePx = 0
     private var onboardingCardHost: FrameLayout? = null
@@ -430,6 +431,7 @@ class MainDialerActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        CallSessionBus.isMainUiVisible = false
         CallSessionBus.removeListener(callStateListener)
         // Rời app khi đang gọi: hiện viên thuốc nổi để quay lại cuộc gọi từ màn hình khác.
         if (!returningToCall && CallSessionBus.hasLiveCall() && !CallSessionBus.isInCallUiVisible &&
@@ -443,6 +445,7 @@ class MainDialerActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         returningToCall = false
+        CallSessionBus.isMainUiVisible = true
         CallSessionBus.addListener(callStateListener)
         // Trong app đã có thanh "Đang gọi" nên ẩn viên thuốc nổi để không chồng lên nhau.
         if (CallSessionBus.hasLiveCall() && !CallSessionBus.isInCallUiVisible) CallSessionBus.hideFloatingCapsule()
@@ -806,11 +809,11 @@ class MainDialerActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP
+                Gravity.BOTTOM
             ).apply {
                 marginStart = dp(16f)
                 marginEnd = dp(16f)
-                topMargin = dp(82f)
+                bottomMargin = dp(92f)
             }
         }
         redialCard.addView(vecIcon(R.drawable.ic_redial_loop, 16f, palette.accentAmber).apply {
@@ -889,7 +892,7 @@ class MainDialerActivity : AppCompatActivity() {
             insetBottomPx = sysBars.bottom
 
             (topCapsuleHost.layoutParams as FrameLayout.LayoutParams).topMargin = insetTopPx + dp(2f)
-            (autoRedialBanner?.layoutParams as? FrameLayout.LayoutParams)?.topMargin = insetTopPx + dp(44f)
+            (autoRedialBanner?.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin = insetBottomPx + dp(92f)
             pageHost.setPadding(0, insetTopPx + dp(42f), 0, 0)
             (bottomFadeScrim.layoutParams as FrameLayout.LayoutParams).height = insetBottomPx + dp(130f)
             listClearancePx = insetBottomPx + dp(96f)
@@ -1210,6 +1213,27 @@ class MainDialerActivity : AppCompatActivity() {
         }
     }
 
+    /** Mã đặc biệt: *#06# mở thông tin thiết bị (IMEI), *#*#mã#*#* gửi mã bí mật cho hệ thống. */
+    private fun handleSpecialDialCode(code: String): Boolean {
+        if (code == "*#06#") {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS))
+                Toast.makeText(this, "IMEI nằm trong phần Thông tin thiết bị", Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {
+                return false
+            }
+            return true
+        }
+        val secret = Regex("^\\*#\\*#(\\d+)#\\*#\\*$").find(code)?.groupValues?.get(1) ?: return false
+        return try {
+            val telephony = getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+            telephony?.sendDialerSpecialCode(secret)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** Nút Gọi trên bàn phím dùng SIM mặc định; nhấn giữ để gọi bằng SIM còn lại. */
     private fun updateKeypadCallLabels() {
         val label = keypadCallLabelTv ?: return
@@ -1252,6 +1276,12 @@ class MainDialerActivity : AppCompatActivity() {
     private fun updateDynamicCapsuleStatus() {
         volumeControlStream = if (CallSessionBus.hasLiveCall()) android.media.AudioManager.STREAM_VOICE_CALL else android.media.AudioManager.USE_DEFAULT_STREAM_TYPE
         if (!::dynamicCapsuleText.isInitialized) return
+        // Đang có cuộc gọi thì ẩn dải gọi lại để không chồng lên viên thuốc.
+        if (CallSessionBus.hasLiveCall()) {
+            autoRedialBanner?.visibility = View.GONE
+        } else if (autoRedialActiveLoop) {
+            autoRedialBanner?.visibility = View.VISIBLE
+        }
         if (CallSessionBus.hasLiveCall() && !CallSessionBus.isInCallUiVisible) {
             dynamicCapsuleIcon.setImageResource(R.drawable.ic_phone_filled)
             dynamicCapsuleIcon.setColorFilter(palette.accentEmerald)
@@ -1759,10 +1789,12 @@ class MainDialerActivity : AppCompatActivity() {
                 tvDigits.visibility = View.VISIBLE
                 tvDigits.text = VietnamesePhoneClassifier.formatDisplayNumber(raw)
 
+                val isDialCode = raw.any { it == '*' || it == '#' }
                 val matched = cachedContacts.firstOrNull {
-                    VietnameseT9Matcher.matches(raw, it.normalizedNumber, it.t9Digits)
+                    if (isDialCode) it.normalizedNumber == raw
+                    else VietnameseT9Matcher.matches(raw, it.normalizedNumber, it.t9Digits)
                 }
-                val noteOrTagMatch: Pair<String, String>? = if (matched == null && raw.length >= 2) {
+                val noteOrTagMatch: Pair<String, String>? = if (matched == null && raw.length >= 2 && !isDialCode) {
                     val notes = prefs.getAllCallNotes()
                     val tags = prefs.getAllUserTagLabels()
                     notes.entries.firstOrNull { (num, note) ->
@@ -1801,7 +1833,12 @@ class MainDialerActivity : AppCompatActivity() {
                     val verdict = if (raw.length >= 8) {
                         try { repo.evaluateNumber(raw) } catch (e: Exception) { null }
                     } else null
-                    if (verdict != null && (verdict.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
+                    if (isDialCode) {
+                        matchIcon.setImageResource(R.drawable.ic_phone_outline)
+                        matchIcon.setColorFilter(palette.accentAmber)
+                        matchText.text = "Mã nhà mạng · bấm Gọi để thực hiện"
+                        matchPill.setOnClickListener(null)
+                    } else if (verdict != null && (verdict.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
                             verdict.trustLevel == CallerTrustLevel.SUSPICIOUS_ANNOY ||
                             verdict.trustLevel == CallerTrustLevel.SCAM_BLOCKED)) {
                         val verdictTag = when (verdict.trustLevel) {
@@ -1869,6 +1906,7 @@ class MainDialerActivity : AppCompatActivity() {
                         LiquidKeyAudioEngine.playKeyFeedback(this@MainDialerActivity, prefs, numStr.first())
                         if (dialedDigits.length < 18) {
                             dialedDigits.append(numStr)
+                            if (handleSpecialDialCode(dialedDigits.toString())) dialedDigits.clear()
                             refreshDialDisplay()
                         }
                     }
@@ -4690,12 +4728,15 @@ class MainDialerActivity : AppCompatActivity() {
         autoRedialTv?.text = "Máy bận · ${VietnamesePhoneClassifier.formatDisplayNumber(rawNum)}"
         autoRedialActionBtn?.visibility = View.VISIBLE
         autoRedialBanner?.let { banner ->
-            UnifiedGlassTokens.springRevealView(banner, slideFromY = -dp(18f).toFloat(), startScale = 0.94f)
+            UnifiedGlassTokens.springRevealView(banner, slideFromY = dp(18f).toFloat(), startScale = 0.94f)
         }
+        // Lời mời tự ẩn sau 20 giây nếu không bấm gọi lại.
+        mainUiHandler.postDelayed(dismissRedialOffer, 20_000L)
     }
 
     private fun startAutoRedialLoop() {
         val target = autoRedialNumber ?: return
+        mainUiHandler.removeCallbacks(dismissRedialOffer)
         autoRedialActiveLoop = true
         autoRedialRemainingTries = 3
         autoRedialCountdownSec = 15
@@ -4708,6 +4749,7 @@ class MainDialerActivity : AppCompatActivity() {
     private fun stopAutoRedial() {
         autoRedialActiveLoop = false
         mainUiHandler.removeCallbacks(autoRedialTicker)
+        mainUiHandler.removeCallbacks(dismissRedialOffer)
         autoRedialBanner?.visibility = View.GONE
     }
 

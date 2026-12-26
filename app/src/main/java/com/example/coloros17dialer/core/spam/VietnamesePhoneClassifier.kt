@@ -133,6 +133,10 @@ object VietnamesePhoneClassifier {
     fun normalizeNumber(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
         val trimmed = raw.trim()
+        // Mã nhà mạng / mã dịch vụ (ví dụ *101#, *#06#) phải giữ nguyên * và #.
+        if (trimmed.any { it == '*' || it == '#' }) {
+            return trimmed.filter { it.isDigit() || it == '*' || it == '#' || it == '+' }
+        }
         val hasPlus = trimmed.startsWith("+")
         val digits = trimmed.filter { it.isDigit() }
         if (digits.isEmpty()) return ""
@@ -148,6 +152,7 @@ object VietnamesePhoneClassifier {
     fun formatDisplayNumber(raw: String?): String {
         val norm = normalizeNumber(raw)
         if (norm.isEmpty()) return "Số ẩn danh"
+        if (norm.any { it == '*' || it == '#' }) return norm
         if (norm.startsWith("+")) return norm
         return when {
             norm.length == 10 && norm.startsWith("0") ->

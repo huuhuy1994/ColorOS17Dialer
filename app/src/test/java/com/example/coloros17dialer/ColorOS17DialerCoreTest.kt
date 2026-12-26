@@ -437,4 +437,12 @@ class ColorOS17DialerCoreTest {
         assertTrue(papa.isStarred)
         assertEquals(listOf(1L, 3L), ContactMerger.allIds(papa))
     }
+
+    @Test
+    fun keepsStarAndHashInDialCodes() {
+        assertEquals("*101#", VietnamesePhoneClassifier.normalizeNumber("*101#"))
+        assertEquals("*#06#", VietnamesePhoneClassifier.formatDisplayNumber("*#06#"))
+        assertEquals("*", VietnamesePhoneClassifier.formatDisplayNumber("*"))
+        assertEquals("0912345678", VietnamesePhoneClassifier.normalizeNumber("+84 912 345 678"))
+    }
 }

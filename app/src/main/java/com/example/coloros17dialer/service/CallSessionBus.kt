@@ -75,6 +75,10 @@ object CallSessionBus {
     @Volatile
     var lastCapsuleLabel: String = "Đang gọi"
 
+    /** Màn hình chính đang ở trước: lúc này đã có thanh "Đang gọi", không hiện viên thuốc nổi. */
+    @Volatile
+    var isMainUiVisible: Boolean = false
+
     fun showFloatingCapsule(displayName: String) {
         lastCapsuleLabel = displayName
         inCallService?.showFloatingCapsule(displayName)

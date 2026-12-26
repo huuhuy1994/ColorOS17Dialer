@@ -140,7 +140,13 @@ object ContactDetailDialog {
                     setImageResource(iconRes)
                     setColorFilter(tint)
                 }, LinearLayout.LayoutParams(dp(22f), dp(22f)))
-                addView(text(label, 12f, palette.textPrimary, true).apply { setPadding(0, dp(6f), 0, 0) })
+                addView(
+                    text(label, 12f, palette.textPrimary, true).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(6f), 0, 0)
+                    },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                )
                 setOnClickListener {
                     dialog.dismiss()
                     onClick()
@@ -155,8 +161,8 @@ object ContactDetailDialog {
         } else {
             actionTile(R.drawable.ic_phone_filled, "Gọi", palette.accentEmerald) { actions.call(contact.normalizedNumber, null) }
         }
-        actionTile(R.drawable.ic_sim_card, "SMS", palette.accentAmber) { actions.sms(contact.normalizedNumber) }
-        actionTile(R.drawable.ic_check_circle, "Zalo", palette.accentCobalt) { actions.zalo(contact.normalizedNumber) }
+        actionTile(R.drawable.ic_sms_quick, "SMS", palette.accentAmber) { actions.sms(contact.normalizedNumber) }
+        actionTile(R.drawable.ic_zalo_chat, "Zalo", palette.accentCobalt) { actions.zalo(contact.normalizedNumber) }
         column.addView(actionRow, matchWrap(16f))
 
         // Các số điện thoại
