@@ -81,7 +81,9 @@ class LiquidInCallService : InCallService() {
 
                 // Auto-Redial on Busy: Outgoing call failed / busy before connecting!
                 val prefs = DialerPrefs(this@LiquidInCallService)
-                if (!wasIncoming && !wasConnected && rawNum.isNotEmpty() && dialAgeMs in 800L..35_000L && prefs.autoRedialEnabled) {
+                if (!wasIncoming && !wasConnected && rawNum.isNotEmpty() && dialAgeMs >= 800L && prefs.autoRedialEnabled &&
+                    call.details?.disconnectCause?.code == DisconnectCause.BUSY
+                ) {
                     CallSessionBus.pendingAutoRedialNumber = rawNum
                     try {
                         startActivity(Intent(this@LiquidInCallService, MainDialerActivity::class.java).apply {

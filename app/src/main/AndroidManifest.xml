@@ -159,9 +159,8 @@
             <meta-data
                 android:name="android.telecom.IN_CALL_SERVICE_UI"
                 android:value="true" />
-            <meta-data
-                android:name="android.telecom.IN_CALL_SERVICE_RINGING"
-                android:value="true" />
+            <!-- Không khai báo IN_CALL_SERVICE_RINGING: nếu khai báo true thì hệ thống sẽ
+                 không đổ chuông và app phải tự phát nhạc chuông. -->
             <intent-filter>
                 <action android:name="android.telecom.InCallService" />
             </intent-filter>

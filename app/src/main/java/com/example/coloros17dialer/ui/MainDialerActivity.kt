@@ -434,10 +434,14 @@ class MainDialerActivity : AppCompatActivity() {
         CallSessionBus.isMainUiVisible = false
         CallSessionBus.removeListener(callStateListener)
         // Rời app khi đang gọi: hiện viên thuốc nổi để quay lại cuộc gọi từ màn hình khác.
-        if (!returningToCall && CallSessionBus.hasLiveCall() && !CallSessionBus.isInCallUiVisible &&
+        if (!returningToCall && CallSessionBus.hasLiveCall() &&
             prefs.floatingMiniCapsuleEnabled && !isChangingConfigurations
         ) {
-            CallSessionBus.showFloatingCapsule(CallSessionBus.lastCapsuleLabel)
+            mainUiHandler.postDelayed({
+                if (!CallSessionBus.isMainUiVisible && !CallSessionBus.isInCallUiVisible && CallSessionBus.hasLiveCall()) {
+                    CallSessionBus.showFloatingCapsule(CallSessionBus.lastCapsuleLabel)
+                }
+            }, 600L)
         }
         super.onPause()
     }
@@ -448,7 +452,7 @@ class MainDialerActivity : AppCompatActivity() {
         CallSessionBus.isMainUiVisible = true
         CallSessionBus.addListener(callStateListener)
         // Trong app đã có thanh "Đang gọi" nên ẩn viên thuốc nổi để không chồng lên nhau.
-        if (CallSessionBus.hasLiveCall() && !CallSessionBus.isInCallUiVisible) CallSessionBus.hideFloatingCapsule()
+        if (CallSessionBus.hasLiveCall()) CallSessionBus.hideFloatingCapsule()
         updateDynamicCapsuleStatus()
         refreshShieldStats()
         refreshPermissionCardIfShown()
@@ -803,7 +807,23 @@ class MainDialerActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12f), dp(9f), dp(10f), dp(9f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f, tintColor = palette.accentAmber, tintStrength = 0.26f, isCapsuleDock = true)
+            val solidBase = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(18f).toFloat()
+                setColor(
+                    Color.argb(
+                        246,
+                        Color.red(palette.bgBottom),
+                        Color.green(palette.bgBottom),
+                        Color.blue(palette.bgBottom)
+                    )
+                )
+            }
+            background = android.graphics.drawable.LayerDrawable(
+                arrayOf<android.graphics.drawable.Drawable>(
+                    solidBase,
+                    UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f, tintColor = palette.accentAmber, tintStrength = 0.26f, isCapsuleDock = true)
+                )
+            )
             elevation = dpf(14f)
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
@@ -1282,7 +1302,7 @@ class MainDialerActivity : AppCompatActivity() {
         } else if (autoRedialActiveLoop) {
             autoRedialBanner?.visibility = View.VISIBLE
         }
-        if (CallSessionBus.hasLiveCall() && !CallSessionBus.isInCallUiVisible) {
+        if (CallSessionBus.hasLiveCall()) {
             dynamicCapsuleIcon.setImageResource(R.drawable.ic_phone_filled)
             dynamicCapsuleIcon.setColorFilter(palette.accentEmerald)
             dynamicCapsuleText.text = "Đang gọi · chạm để quay lại"
