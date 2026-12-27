@@ -8,7 +8,21 @@
 - Đang gọi: ảnh hoặc chữ cái người gọi, khay điều khiển kiểu tấm kính.
 - Số phiên bản 6.0.x.
 
-## Đã làm (đã qua kiểm tra kiểu Kotlin và chạy 29 test đơn vị ngoài máy thật)
+### Ghi âm cuộc gọi
+- Ô "Ghi âm" trong cuộc gọi, tự ghi theo ba mức (tắt, số ngoài danh bạ, mọi cuộc), danh sách bản ghi có nghe lại, tua, đổi tốc độ, chia sẻ, lưu ra máy, xóa.
+- Hai cách thu: **bằng mic** (quyền micro và dịch vụ trợ năng của app; tiếng người bên kia chỉ rõ khi mở loa ngoài) và **hai chiều** (cần ứng dụng Shizuku, thu thẳng tiếng cuộc gọi). App tự chọn cách tốt nhất đang dùng được.
+- Tệp AAC/M4A nằm trong bộ nhớ riêng của app, không đưa lên sao lưu đám mây. Mã nguồn ở `core/record/`.
+
+### Sửa sau ba lượt rà soát
+- Cuộc gọi: hai cuộc gọi cùng lúc không còn lẫn trạng thái và thời lượng; cuộc gọi nhóm có danh sách thành viên; hỏi SIM khi hệ thống chưa biết gọi bằng SIM nào; các ô Loa, Mic, Giữ máy đọc trạng thái thật; chọn đường tiếng khi có Bluetooth; báo lý do kết thúc; ô "Gọi thêm".
+- Màn hình chỉ tắt khi áp tai lúc nghe bằng loa trong. Từ chối kèm tin nhắn không còn gửi hai tin.
+- Có thông báo Nghe / Từ chối khi hệ thống không mở được màn hình gọi; không còn hai thông báo nhỡ; mở mục Gần đây thì đánh dấu đã xem.
+- Lọc số: không còn tính nhầm cuộc gọi đi; lỗi lọc thì cho cuộc gọi đi qua; "Bỏ chặn" và "Hoàn tác" gỡ hẳn khỏi danh sách chặn của máy.
+- Bàn phím: mã dài tới 48 ký tự, `#số#` mở app gốc và chỉ cần bấm thêm phím #, giữ `*` / `#` để thêm nghỉ / chờ, giữ `1` gọi hộp thư thoại, không còn thông báo "đã dán" mỗi lần mở.
+- Danh bạ không còn giới hạn 500 người, xếp theo bảng chữ cái tiếng Việt; đổi số liên hệ và chuẩn hóa 11 về 10 số đã chạy đúng.
+- Tự gọi lại dừng khi có người nhấc máy và chạy đủ số lần.
+
+## Đã làm (đã qua kiểm tra kiểu Kotlin và chạy 37 test đơn vị ngoài máy thật)
 - Sửa lỗi kiểm tra cập nhật (so sánh phiên bản theo từng thành phần), nhãn phiên bản lấy từ `versionName`.
 - Tab Khiên AI: ô tìm kiếm cài đặt (không phân biệt dấu), thẻ Quyền hệ thống lên đầu khi còn thiếu quyền và tự làm mới khi quay lại app.
 - Cài đặt giao diện: công tắc **Tương phản cao** và **Giảm chuyển động**.

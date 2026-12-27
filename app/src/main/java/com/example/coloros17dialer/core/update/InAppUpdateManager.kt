@@ -2,6 +2,7 @@ package com.example.coloros17dialer.core.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.FileProvider
@@ -120,8 +121,19 @@ object InAppUpdateManager {
                     connectTimeout = 15000
                     readTimeout = 30000
                 }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    mainHandler.post { onDone(false, "Máy chủ trả lỗi $code, chưa tải được bản cập nhật.") }
+                    return@execute
+                }
                 conn.inputStream.use { input ->
                     outFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                val problem = verifyApk(context, outFile)
+                if (problem != null) {
+                    outFile.delete()
+                    mainHandler.post { onDone(false, problem) }
+                    return@execute
                 }
                 val uri = FileProvider.getUriForFile(
                     context,
@@ -133,14 +145,36 @@ object InAppUpdateManager {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 mainHandler.post {
-                    context.startActivity(installIntent)
-                    onDone(true, "Đang mở trình cài đặt cập nhật đè...")
+                    try {
+                        context.startActivity(installIntent)
+                        onDone(true, "Đang mở trình cài đặt cập nhật đè...")
+                    } catch (_: Throwable) {
+                        onDone(false, "Máy không mở được trình cài đặt.")
+                    }
                 }
             } catch (t: Throwable) {
                 mainHandler.post {
                     onDone(false, "Lỗi tải cập nhật: ${t.message}")
                 }
             }
+        }
+    }
+
+    /** Tệp tải về phải đúng ứng dụng này và cùng chữ ký; nếu không, trả về lý do bằng tiếng Việt. */
+    private fun verifyApk(context: Context, apk: File): String? {
+        val pm = context.packageManager
+        @Suppress("DEPRECATION")
+        val downloaded = pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            ?: return "Tệp cập nhật bị hỏng, hãy thử tải lại."
+        if (downloaded.packageName != context.packageName) return "Tệp tải về không phải bản cập nhật của ứng dụng này."
+        @Suppress("DEPRECATION")
+        val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val newCerts = downloaded.signingInfo?.apkContentsSigners?.toSet() ?: return null
+        val oldCerts = installed.signingInfo?.apkContentsSigners?.toSet() ?: return null
+        return if (newCerts.any { it in oldCerts }) {
+            null
+        } else {
+            "Bản tải về được ký bằng khóa khác với bản đang cài nên không cài đè được."
         }
     }
 }

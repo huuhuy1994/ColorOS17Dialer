@@ -5,7 +5,10 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -31,6 +34,8 @@ class IncomingHeadsUpBannerController(private val context: Context) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
     private var bannerRoot: View? = null
 
+    val isShowing: Boolean get() = bannerRoot != null
+
     fun show(assessment: CallerAssessment, preCallContext: String? = null): Boolean {
         if (!Settings.canDrawOverlays(context)) return false
         hide()
@@ -45,7 +50,19 @@ class IncomingHeadsUpBannerController(private val context: Context) {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14f), dp(12f), dp(12f), dp(12f))
-            background = UnifiedGlassTokens.glassCard(
+            // Thẻ nằm đè lên ứng dụng khác nên cần lớp nền đặc phía dưới lớp kính để chữ luôn đọc rõ.
+            val solidBase = GradientDrawable().apply {
+                cornerRadius = 24f * d
+                setColor(
+                    Color.argb(
+                        244,
+                        Color.red(palette.bgBottom),
+                        Color.green(palette.bgBottom),
+                        Color.blue(palette.bgBottom)
+                    )
+                )
+            }
+            val glass = UnifiedGlassTokens.glassCard(
                 palette = palette,
                 density = d,
                 radiusDp = 24f,
@@ -53,6 +70,7 @@ class IncomingHeadsUpBannerController(private val context: Context) {
                 tintStrength = 0.22f,
                 isCapsuleDock = true
             )
+            background = LayerDrawable(arrayOf(solidBase, glass))
             elevation = 14f * d
             setOnClickListener { expandFullInCallUi() }
         }
@@ -84,9 +102,8 @@ class IncomingHeadsUpBannerController(private val context: Context) {
                 marginEnd = dp(8f)
             }
         }
-        val titleStr = if (assessment.trustLevel == CallerTrustLevel.CONTACT ||
-            assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY
-        ) assessment.categoryLabel.removePrefix("Đã xác minh · ") else assessment.displayNumber
+        // Bật "Ẩn thông tin trên màn hình khóa" không ảnh hưởng ở đây vì thẻ chỉ hiện khi máy đã mở khóa.
+        val titleStr = assessment.titleText
 
         col.addView(TextView(context).apply {
             text = titleStr
@@ -94,6 +111,7 @@ class IncomingHeadsUpBannerController(private val context: Context) {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         })
 
         val subStr = when {
@@ -106,10 +124,12 @@ class IncomingHeadsUpBannerController(private val context: Context) {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTextColor(if (assessment.riskScore >= 45) accent else palette.textSecondary)
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         })
 
         // Right 1-tap Decline & Answer orbs
         val btnDecline = FrameLayout(context).apply {
+            contentDescription = "Từ chối"
             layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginEnd = dp(8f) }
             background = UnifiedGlassTokens.luminousActionButton(palette.accentCoral, palette.accentCoralDeep, d, radiusDp = 21f)
             addView(
@@ -127,6 +147,7 @@ class IncomingHeadsUpBannerController(private val context: Context) {
         }
 
         val btnAnswer = FrameLayout(context).apply {
+            contentDescription = "Nghe máy"
             layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f))
             background = UnifiedGlassTokens.luminousActionButton(palette.accentEmerald, palette.accentEmeraldDeep, d, radiusDp = 21f)
             addView(

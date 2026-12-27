@@ -2,25 +2,35 @@ package com.example.coloros17dialer.core.data
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.text.format.DateUtils
+import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.example.coloros17dialer.core.model.CallerAssessment
+import com.example.coloros17dialer.core.model.CallerTrustLevel
 import com.example.coloros17dialer.core.model.ContactItem
 import com.example.coloros17dialer.core.model.RecentCallItem
 import com.example.coloros17dialer.core.spam.CommunitySpamDbManager
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
+import com.example.coloros17dialer.core.util.DialCodes
+import com.example.coloros17dialer.service.CallSessionBus
+import java.text.Collator
 import java.util.Calendar
+import java.util.Locale
 
 class TelecomRepository(private val context: Context) {
 
@@ -34,10 +44,29 @@ class TelecomRepository(private val context: Context) {
         if (!hasPermission(Manifest.permission.READ_PHONE_STATE)) return emptyList()
         return try {
             val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
-            tm?.callCapablePhoneAccounts ?: emptyList()
+                ?: return emptyList()
+            val all = tm.callCapablePhoneAccounts ?: return emptyList()
+            // Bỏ tài khoản gọi qua Internet của ứng dụng khác; chỉ giữ SIM và xếp theo khe.
+            val sims = all.filter {
+                tm.getPhoneAccount(it)?.hasCapabilities(PhoneAccount.CAPABILITY_SIM_SUBSCRIPTION) == true
+            }
+            sims.ifEmpty { all }.sortedBy { simSlotIndexOf(it) }
         } catch (_: Throwable) {
             emptyList()
         }
+    }
+
+    /** Khe SIM (0, 1) của tài khoản gọi; không xác định được thì xếp cuối và giữ thứ tự hệ thống trả về. */
+    @SuppressLint("MissingPermission")
+    private fun simSlotIndexOf(handle: PhoneAccountHandle): Int {
+        val subId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+            telephony?.getSubscriptionId(handle)
+        } else {
+            handle.id.toIntOrNull()
+        } ?: return UNKNOWN_SLOT
+        val slot = SubscriptionManager.getSlotIndex(subId)
+        return if (slot >= 0) slot else UNKNOWN_SLOT
     }
 
     fun resolveSmartSimSlot(rawNumber: String, explicitSlot: Int? = null): Int {
@@ -58,14 +87,18 @@ class TelecomRepository(private val context: Context) {
     fun placeCall(rawNumber: String, simSlotIndex: Int? = null): Boolean {
         val clean = rawNumber.trim()
         if (clean.isEmpty()) return false
-        val resolvedSlot = resolveSmartSimSlot(clean, simSlotIndex)
+        val resolvedSlot = resolveSmartSimSlot(DialCodes.withoutPostDial(clean), simSlotIndex)
         val uri = Uri.fromParts("tel", clean, null)
         return try {
             val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
             val accounts = getSimPhoneAccounts()
             if (tm != null && hasPermission(Manifest.permission.CALL_PHONE)) {
                 val extras = Bundle()
-                if (accounts.isNotEmpty()) {
+                // Đang có cuộc gọi thì gọi thêm bằng chính SIM đó; SIM kia thường không gọi song song được.
+                val inUse = if (CallSessionBus.hasLiveCall()) CallSessionBus.activeCall?.details?.accountHandle else null
+                if (inUse != null) {
+                    extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, inUse)
+                } else if (accounts.isNotEmpty()) {
                     val chosen = accounts[resolvedSlot.coerceIn(0, accounts.lastIndex)]
                     extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, chosen)
                 }
@@ -88,7 +121,7 @@ class TelecomRepository(private val context: Context) {
         }
     }
 
-    fun loadContacts(limit: Int = 500): List<ContactItem> {
+    fun loadContacts(limit: Int = MAX_CONTACT_ROWS): List<ContactItem> {
         if (!hasPermission(Manifest.permission.READ_CONTACTS)) return emptyList()
         val result = ArrayList<ContactItem>()
         val seen = HashSet<String>()
@@ -128,14 +161,25 @@ class TelecomRepository(private val context: Context) {
                             normalizedNumber = norm,
                             t9Digits = VietnameseT9Matcher.nameToT9Digits(name),
                             isStarred = cursor.getInt(starIdx) == 1,
-                            photoUri = if (photoIdx >= 0) cursor.getString(photoIdx) else null
+                            photoUri = if (photoIdx >= 0) cursor.getString(photoIdx) else null,
+                            rawNumber = rawNum
                         )
                     )
                 }
             }
         } catch (_: Throwable) {
         }
-        return result
+        return sortVietnamese(result)
+    }
+
+    /** Yêu thích trước, sau đó xếp theo bảng chữ cái tiếng Việt (Đ đứng sau D). */
+    private fun sortVietnamese(list: List<ContactItem>): List<ContactItem> = try {
+        val collator = Collator.getInstance(Locale("vi", "VN"))
+        list.map { it to collator.getCollationKey(it.name) }
+            .sortedWith(compareByDescending<Pair<ContactItem, java.text.CollationKey>> { it.first.isStarred }.thenBy { it.second })
+            .map { it.first }
+    } catch (_: Throwable) {
+        list
     }
 
     fun findContactNameByNumber(rawNumber: String?): String? {
@@ -160,35 +204,74 @@ class TelecomRepository(private val context: Context) {
         }
     }
 
+    /** Cấu hình lọc hiện tại, chưa gắn số cụ thể. Đọc một lần rồi dùng cho cả danh sách. */
+    private fun baseSnapshot(): VietnamesePhoneClassifier.ConfigSnapshot = VietnamesePhoneClassifier.ConfigSnapshot(
+        shieldEnabled = prefs.shieldEnabled,
+        profile = prefs.getEffectiveShieldProfile(),
+        blockInternationalWangiri = prefs.blockInternationalWangiri,
+        blockAnonymous = prefs.blockAnonymousPrivate,
+        blockedNumbers = prefs.getBlockedNumbers(),
+        blockedPrefixes = prefs.getBlockedPrefixes(),
+        vipWhitelistNumbers = prefs.getVipWhitelist(),
+        verifiedUtilityIdEnabled = prefs.verifiedUtilityIdEnabled,
+        communityDb = CommunitySpamDbManager.getActiveDb(context)
+    )
+
     fun evaluateNumber(rawNumber: String?, isRepeatEmergency: Boolean = false): CallerAssessment {
         val norm = VietnamesePhoneClassifier.normalizeNumber(rawNumber)
         val contactName = findContactNameByNumber(rawNumber)
         val userTag = prefs.getUserTag(norm)
-        val snapshot = VietnamesePhoneClassifier.ConfigSnapshot(
-            shieldEnabled = prefs.shieldEnabled,
-            profile = prefs.getEffectiveShieldProfile(),
-            blockInternationalWangiri = prefs.blockInternationalWangiri,
-            blockAnonymous = prefs.blockAnonymousPrivate,
-            blockedNumbers = prefs.getBlockedNumbers(),
-            blockedPrefixes = prefs.getBlockedPrefixes(),
+        val snapshot = baseSnapshot().copy(
             userTagLabel = userTag?.label,
             userTagTrust = userTag?.trustLevel,
             isSavedContact = contactName != null,
             contactName = contactName,
             isEmergencyRepeatCall = isRepeatEmergency,
-            vipWhitelistNumbers = prefs.getVipWhitelist(),
-            hourOfDay24 = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
-            verifiedUtilityIdEnabled = prefs.verifiedUtilityIdEnabled,
-            communityDb = CommunitySpamDbManager.getActiveDb(context)
+            hourOfDay24 = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         )
         return VietnamesePhoneClassifier.classify(rawNumber, snapshot)
     }
 
-    fun loadRecentCalls(limit: Int = 120): List<RecentCallItem> {
+    /**
+     * Bỏ chặn hẳn một số: xóa khỏi danh sách chặn của app, nhãn chặn đã gắn và danh sách chặn của máy.
+     * Nếu số vẫn bị một quy tắc đầu số chặn thì đưa vào danh sách tin cậy để chắc chắn gọi được.
+     */
+    fun unblockNumber(rawNumber: String) {
+        val norm = VietnamesePhoneClassifier.normalizeNumber(rawNumber)
+        if (norm.isEmpty()) return
+        prefs.removeBlockedNumber(norm)
+        if (prefs.getUserTag(norm)?.trustLevel == CallerTrustLevel.SCAM_BLOCKED) prefs.removeUserTag(norm)
+        SystemBlockedNumberSync.removeNumberFromSystem(context, norm)
+        CallSessionBus.clearScreened()
+        if (evaluateNumber(rawNumber).trustLevel == CallerTrustLevel.SCAM_BLOCKED) prefs.addVipNumber(norm)
+    }
+
+    /** Chặn một số trong app và trong danh sách chặn của máy (nếu người dùng bật đồng bộ). */
+    fun blockNumber(rawNumber: String, label: String) {
+        val norm = VietnamesePhoneClassifier.normalizeNumber(rawNumber)
+        if (norm.isEmpty()) return
+        prefs.removeVipNumber(norm)
+        prefs.saveUserTag(norm, label, CallerTrustLevel.SCAM_BLOCKED)
+        if (prefs.autoSyncSystemBlocked) SystemBlockedNumberSync.pushNumberToSystem(context, norm)
+        CallSessionBus.clearScreened()
+    }
+
+    /** Tin cậy một số: gỡ mọi hình thức chặn rồi thêm vào danh sách luôn cho gọi. */
+    fun trustNumber(rawNumber: String) {
+        val norm = VietnamesePhoneClassifier.normalizeNumber(rawNumber)
+        if (norm.isEmpty()) return
+        unblockNumber(rawNumber)
+        prefs.addVipNumber(norm)
+        CallSessionBus.clearScreened()
+    }
+
+    fun loadRecentCalls(limit: Int = MAX_RECENT_ROWS): List<RecentCallItem> {
         if (!hasPermission(Manifest.permission.READ_CALL_LOG)) return emptyList()
         val list = ArrayList<RecentCallItem>()
-        val contactsMap = loadContacts(600).associateBy({ it.normalizedNumber }, { it.name })
+        val contactsMap = loadContacts().associateBy({ it.normalizedNumber }, { it.name })
         val accounts = getSimPhoneAccounts()
+        val base = baseSnapshot()
+        val assessed = HashMap<String, CallerAssessment>()
 
         try {
             val projection = arrayOf(
@@ -218,31 +301,26 @@ class TelecomRepository(private val context: Context) {
                 while (c.moveToNext() && list.size < limit) {
                     val rawNum = c.getString(numIdx) ?: ""
                     val norm = VietnamesePhoneClassifier.normalizeNumber(rawNum)
-                    val cachedName = c.getString(nameIdx)?.takeIf { it.isNotBlank() } ?: contactsMap[norm]
-                    val userTag = prefs.getUserTag(norm)
+                    // Tên trong danh bạ hiện tại đúng hơn tên hệ thống lưu lúc gọi.
+                    val cachedName = contactsMap[norm] ?: c.getString(nameIdx)?.takeIf { it.isNotBlank() }
                     val simId = c.getString(accIdx) ?: ""
                     val simSlot = when {
                         accounts.size >= 2 && accounts[1].id == simId -> "SIM 2"
+                        accounts.size >= 2 && accounts[0].id != simId && simId.isNotEmpty() -> "SIM khác"
                         else -> "SIM 1"
                     }
-                    val assessment = VietnamesePhoneClassifier.classify(
-                        rawNumber = rawNum,
-                        cfg = VietnamesePhoneClassifier.ConfigSnapshot(
-                            shieldEnabled = prefs.shieldEnabled,
-                            profile = prefs.getEffectiveShieldProfile(),
-                            blockInternationalWangiri = prefs.blockInternationalWangiri,
-                            blockAnonymous = prefs.blockAnonymousPrivate,
-                            blockedNumbers = prefs.getBlockedNumbers(),
-                            blockedPrefixes = prefs.getBlockedPrefixes(),
-                            userTagLabel = userTag?.label,
-                            userTagTrust = userTag?.trustLevel,
-                            isSavedContact = cachedName != null,
-                            contactName = cachedName,
-                            vipWhitelistNumbers = prefs.getVipWhitelist(),
-                            verifiedUtilityIdEnabled = prefs.verifiedUtilityIdEnabled,
-                            communityDb = CommunitySpamDbManager.getActiveDb(context)
+                    val assessment = assessed.getOrPut("$rawNum|${cachedName.orEmpty()}") {
+                        val userTag = prefs.getUserTag(norm)
+                        VietnamesePhoneClassifier.classify(
+                            rawNumber = rawNum,
+                            cfg = base.copy(
+                                userTagLabel = userTag?.label,
+                                userTagTrust = userTag?.trustLevel,
+                                isSavedContact = cachedName != null,
+                                contactName = cachedName
+                            )
                         )
-                    )
+                    }
                     list.add(
                         RecentCallItem(
                             id = c.getLong(idIdx),
@@ -321,5 +399,34 @@ class TelecomRepository(private val context: Context) {
         } catch (_: Throwable) {
             0
         }
+    }
+
+    /** Đánh dấu đã xem mọi cuộc gọi nhỡ và xóa thông báo nhỡ của hệ thống. */
+    @SuppressLint("MissingPermission")
+    fun markMissedCallsSeen() {
+        try {
+            (context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)?.cancelMissedCallsNotification()
+        } catch (_: Throwable) {
+        }
+        if (!hasPermission(Manifest.permission.WRITE_CALL_LOG)) return
+        try {
+            val values = ContentValues().apply {
+                put(CallLog.Calls.NEW, 0)
+                put(CallLog.Calls.IS_READ, 1)
+            }
+            context.contentResolver.update(
+                CallLog.Calls.CONTENT_URI,
+                values,
+                "${CallLog.Calls.NEW} = 1 AND ${CallLog.Calls.TYPE} = ?",
+                arrayOf(CallLog.Calls.MISSED_TYPE.toString())
+            )
+        } catch (_: Throwable) {
+        }
+    }
+
+    private companion object {
+        const val UNKNOWN_SLOT = 99
+        const val MAX_CONTACT_ROWS = 20_000
+        const val MAX_RECENT_ROWS = 600
     }
 }

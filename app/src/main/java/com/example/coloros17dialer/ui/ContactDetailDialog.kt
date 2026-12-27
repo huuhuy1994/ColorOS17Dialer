@@ -32,7 +32,9 @@ class ContactDetailActions(
     val block: (String) -> Unit,
     val loadNote: (String) -> String,
     val saveNote: (String, String) -> Unit,
-    val bindPhoto: (TextView, String?) -> Unit
+    val bindPhoto: (TextView, String?) -> Unit,
+    /** null nếu liên hệ này chưa có bản ghi âm nào. */
+    val recordings: (() -> Unit)? = null
 )
 
 /** Màn chi tiết liên hệ theo phong cách kính ColorOS 17. */
@@ -224,6 +226,8 @@ object ContactDetailDialog {
             val kind = when (call.callType) {
                 CallLog.Calls.OUTGOING_TYPE -> "↗ Gọi đi"
                 CallLog.Calls.MISSED_TYPE -> "↙ Nhỡ"
+                CallLog.Calls.REJECTED_TYPE -> "↙ Đã từ chối"
+                CallLog.Calls.BLOCKED_TYPE -> "↙ Đã chặn"
                 else -> "↙ Gọi đến"
             }
             val whenText = DateUtils.getRelativeTimeSpanString(
@@ -253,6 +257,7 @@ object ContactDetailDialog {
             UnifiedGlassTokens.attachSpringPress(button)
             column.addView(button, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48f)).apply { topMargin = dp(12f) })
         }
+        actions.recordings?.let { open -> wideButton("Nghe bản ghi âm", palette.textPrimary) { open() } }
         wideButton("Sửa tên / số liên hệ", palette.textPrimary) { actions.edit() }
         wideButton("Chặn số này", palette.accentCoral) { actions.block(contact.normalizedNumber) }
 

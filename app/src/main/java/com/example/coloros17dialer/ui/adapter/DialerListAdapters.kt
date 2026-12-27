@@ -288,6 +288,8 @@ class CallLogAdapter(
         when (item.callType) {
             CallLog.Calls.OUTGOING_TYPE -> { dirMark = "↗"; dirWord = "Cuộc gọi đi" }
             CallLog.Calls.MISSED_TYPE -> { dirMark = "↙"; dirWord = "Cuộc gọi nhỡ" }
+            CallLog.Calls.REJECTED_TYPE -> { dirMark = "↙ Từ chối ·"; dirWord = "Cuộc gọi đã từ chối" }
+            CallLog.Calls.BLOCKED_TYPE -> { dirMark = "↙ Đã chặn ·"; dirWord = "Cuộc gọi đã chặn" }
             else -> { dirMark = "↙"; dirWord = "Cuộc gọi đến" }
         }
         h.metaTv.text = "$dirMark $relTime · ${item.simSlotLabel}"

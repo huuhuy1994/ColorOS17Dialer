@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.CallLog
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.text.Editable
@@ -72,6 +73,9 @@ import com.example.coloros17dialer.core.model.SwipeActionOption
 import com.example.coloros17dialer.core.spam.CommunitySpamDbManager
 import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
+import com.example.coloros17dialer.core.record.AutoRecordMode
+import com.example.coloros17dialer.core.record.CallRecorder
+import com.example.coloros17dialer.core.record.RecordingStore
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.service.MissedCallNotifier
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
@@ -81,6 +85,7 @@ import com.example.coloros17dialer.core.util.AppShortcutPublisher
 import com.example.coloros17dialer.core.util.MultiMessengerLauncher
 import com.example.coloros17dialer.core.util.AppIconStyle
 import com.example.coloros17dialer.core.util.ContactMerger
+import com.example.coloros17dialer.core.util.DialCodes
 import com.example.coloros17dialer.core.util.ZaloLauncher
 import com.example.coloros17dialer.ui.adapter.CallLogAdapter
 import com.example.coloros17dialer.ui.adapter.CallLogSwipeHelper
@@ -116,6 +121,13 @@ class MainDialerActivity : AppCompatActivity() {
         const val ACTION_TOGGLE_FOCUS = "com.example.coloros17dialer.ACTION_TOGGLE_FOCUS"
         const val ACTION_AUTO_REDIAL_PROMPT = "com.example.coloros17dialer.ACTION_AUTO_REDIAL_PROMPT"
         const val EXTRA_AUTO_REDIAL_NUMBER = "extra_auto_redial_number"
+        private const val STATE_TAB = "state_tab"
+
+        /** Mã nạp thẻ, mã dịch vụ có thể rất dài nên không giới hạn ngắn như số điện thoại. */
+        private const val MAX_DIAL_LENGTH = 48
+
+        /** Ký tự được phép quay: dấu "," là nghỉ, dấu ";" là chờ xác nhận rồi mới gửi tiếp. */
+        private const val DIALABLE_CHARS = "0123456789+*#,;"
     }
 
     private lateinit var prefs: DialerPrefs
@@ -191,9 +203,20 @@ class MainDialerActivity : AppCompatActivity() {
     private var autoRedialRemainingTries = 0
     private var autoRedialCountdownSec = 0
     private var autoRedialActiveLoop = false
+    private var autoRedialStartedAtMs = 0L
     private val autoRedialTicker = object : Runnable {
         override fun run() {
             if (!autoRedialActiveLoop || autoRedialNumber.isNullOrEmpty()) return
+            // Đã có người nhấc máy kể từ lúc bật gọi lại: coi như xong.
+            if (CallSessionBus.lastConnectedAtMs > autoRedialStartedAtMs) {
+                stopAutoRedial()
+                return
+            }
+            // Đang có cuộc gọi thì chờ, không đếm và không gọi chồng.
+            if (CallSessionBus.allCalls.isNotEmpty()) {
+                mainUiHandler.postDelayed(this, 1000L)
+                return
+            }
             if (autoRedialCountdownSec <= 0) {
                 val target = autoRedialNumber ?: return
                 autoRedialRemainingTries--
@@ -235,6 +258,23 @@ class MainDialerActivity : AppCompatActivity() {
     }
     private var permCardHolder: FrameLayout? = null
     private var permBadgeTv: TextView? = null
+    private var recentFilterRefreshFn: (() -> Unit)? = null
+    private var simPillRefreshFn: (() -> Unit)? = null
+    private var recordBadgeTv: TextView? = null
+    private var lastSpamSyncTryMs = 0L
+
+    /** Số SIM đang dùng, đọc lại mỗi khi mở app để không phải hỏi hệ thống ở từng phím bấm. */
+    private var simCount = 0
+    private val notesT9Cache = HashMap<String, String>()
+    private var observersRegistered = false
+    private val delayedRefresh = Runnable { if (!isFinishing && !isDestroyed) refreshDataAsync() }
+    private val dataObserver = object : android.database.ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            // Nhật ký được hệ thống ghi sau khi cuộc gọi kết thúc vài trăm mili giây; gom các lần đổi lại.
+            mainUiHandler.removeCallbacks(delayedRefresh)
+            mainUiHandler.postDelayed(delayedRefresh, 700L)
+        }
+    }
 
     private var insetTopPx = 0
     private var insetBottomPx = 0
@@ -248,7 +288,10 @@ class MainDialerActivity : AppCompatActivity() {
     private val permLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
+        registerDataObservers()
         refreshDataAsync()
+        refreshPermissionCardIfShown()
+        refreshRecordBadge()
     }
 
     private val exportBackupLauncher = registerForActivityResult(
@@ -272,7 +315,7 @@ class MainDialerActivity : AppCompatActivity() {
         val targetNum = pendingPosterNumber
         pendingPosterNumber = ""
         if (uri != null && targetNum.isNotEmpty()) {
-            ioExecutor.execute {
+            runInBackground {
                 val ok = ContactPosterStore.savePosterFromUri(this@MainDialerActivity, targetNum, uri)
                 runOnUiThread {
                     Toast.makeText(
@@ -404,8 +447,11 @@ class MainDialerActivity : AppCompatActivity() {
             }
         })
 
-        requestInitialPermissionsAndRoles()
-        val openedFromTel = handleIncomingDialIntent(intent)
+        simCount = repo.getSimPhoneAccounts().size
+        requestInitialPermissions()
+        currentTab = savedInstanceState?.getInt(STATE_TAB, 0) ?: 0
+        // Khi hệ thống dựng lại màn hình thì không xử lý lại ý định cũ (số đã gọi sẽ hiện lại).
+        val openedFromTel = savedInstanceState == null && handleIncomingDialIntent(intent)
         rebuildShell()
         window.decorView.post { maybeShowOnboarding() }
         if (openedFromTel) {
@@ -413,17 +459,24 @@ class MainDialerActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_TAB, currentTab)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         if (handleIncomingDialIntent(intent)) {
-            switchToTab(0, animate = false)
+            openTab(0)
             keypadRefreshFn?.invoke()
             setKeypadOpen(true, animate = true)
         }
     }
 
     override fun onDestroy() {
-        mainUiHandler.removeCallbacks(autoRedialTicker)
+        mainUiHandler.removeCallbacksAndMessages(null)
+        if (observersRegistered) contentResolver.unregisterContentObserver(dataObserver)
         dockMorphAnim?.cancel()
         blurMorphAnim?.cancel()
         ioExecutor.shutdownNow()
@@ -453,10 +506,19 @@ class MainDialerActivity : AppCompatActivity() {
         CallSessionBus.addListener(callStateListener)
         // Trong app đã có thanh "Đang gọi" nên ẩn viên thuốc nổi để không chồng lên nhau.
         if (CallSessionBus.hasLiveCall()) CallSessionBus.hideFloatingCapsule()
+        val sims = repo.getSimPhoneAccounts().size
+        if (sims != simCount) {
+            simCount = sims
+            simPillRefreshFn?.invoke()
+            updateKeypadCallLabels()
+        }
+        registerDataObservers()
         updateDynamicCapsuleStatus()
         refreshShieldStats()
         refreshPermissionCardIfShown()
+        refreshRecordBadge()
         refreshDataAsync()
+        if (currentTab == 0) markMissedCallsSeen()
         AppShortcutPublisher.refreshDynamicShortcuts(this, prefs)
         SlateGlassDialerWidgetProvider.refreshAllWidgets(this)
         CallSessionBus.pendingAutoRedialNumber?.let { busyNum ->
@@ -465,9 +527,37 @@ class MainDialerActivity : AppCompatActivity() {
         }
     }
 
+    private fun registerDataObservers() {
+        if (observersRegistered) return
+        if (!repo.hasPermission(Manifest.permission.READ_CALL_LOG) || !repo.hasPermission(Manifest.permission.READ_CONTACTS)) return
+        try {
+            contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, dataObserver)
+            contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, dataObserver)
+            observersRegistered = true
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Người dùng đang nhìn mục Gần đây: xóa thông báo nhỡ và đánh dấu đã xem, như app gốc. */
+    private fun markMissedCallsSeen() {
+        MissedCallNotifier.clearAll(this)
+        runInBackground { repo.markMissedCallsSeen() }
+    }
+
+    /** Bỏ qua việc nền nếu màn hình đã đóng, thay vì làm app dừng đột ngột. */
+    private fun runInBackground(block: () -> Unit) {
+        try {
+            ioExecutor.execute(block)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        }
+    }
+
     private fun refreshDataAsync() {
         val nowMs = System.currentTimeMillis()
-        if (prefs.autoDailySpamSync && nowMs - prefs.communitySpamDbSyncedAtMs > 24L * 3600L * 1000L) {
+        if (prefs.autoDailySpamSync && nowMs - prefs.communitySpamDbSyncedAtMs > 24L * 3600L * 1000L &&
+            nowMs - lastSpamSyncTryMs > 30L * 60L * 1000L
+        ) {
+            lastSpamSyncTryMs = nowMs
             CommunitySpamDbManager.syncFromGitHub(this) { res ->
                 res.onSuccess {
                     if (!isFinishing && !isDestroyed) {
@@ -482,15 +572,15 @@ class MainDialerActivity : AppCompatActivity() {
             SystemBlockedNumberSync.canAccess(this)
         if (shouldSyncSystem) lastAutoSyncMs = nowMs
 
-        ioExecutor.execute {
+        runInBackground {
             if (shouldSyncSystem) {
                 try {
                     SystemBlockedNumberSync.syncTwoWay(this@MainDialerActivity)
                 } catch (_: Throwable) {
                 }
             }
-            val loadedContacts = repo.loadContacts(500)
-            val loadedCalls = repo.loadRecentCalls(120)
+            val loadedContacts = repo.loadContacts()
+            val loadedCalls = repo.loadRecentCalls()
             cachedContacts = loadedContacts
             cachedRecentCalls = loadedCalls
 
@@ -510,27 +600,28 @@ class MainDialerActivity : AppCompatActivity() {
         if (i == null) return false
         when (i.action) {
             ACTION_OPEN_KEYPAD -> {
-                currentTab = 0
+                openTab(0)
                 return true
             }
             ACTION_OPEN_MISSED -> {
                 MissedCallNotifier.clearAll(this)
-                currentTab = 0
                 recentFilterIndex = 1
+                closeKeypadIfOpen()
+                openTab(0)
                 if (::pageHost.isInitialized) {
-                    switchToTab(0, animate = false)
+                    recentFilterRefreshFn?.invoke()
                     applyRecentCallsFilter()
                 }
                 return false
             }
             ACTION_OPEN_CONTACTS -> {
-                currentTab = 1
-                if (::pageHost.isInitialized) switchToTab(1, animate = false)
+                closeKeypadIfOpen()
+                openTab(1)
                 return false
             }
             ACTION_OPEN_SHIELD -> {
-                currentTab = 2
-                if (::pageHost.isInitialized) switchToTab(2, animate = false)
+                closeKeypadIfOpen()
+                openTab(2)
                 return false
             }
             ACTION_TOGGLE_FOCUS -> {
@@ -564,19 +655,34 @@ class MainDialerActivity : AppCompatActivity() {
                 return false
             }
         }
-        val data = i.data ?: return false
+        val data = i.data
+        if (data == null) {
+            // Ứng dụng khác mở trình gọi mà không kèm số: hiện bàn phím trống.
+            if (i.action != Intent.ACTION_DIAL) return false
+            openTab(0)
+            return true
+        }
         if (data.scheme == "tel") {
-            val num = data.schemeSpecificPart?.filter { it.isDigit() || it == '+' || it == '*' || it == '#' } ?: ""
+            val num = data.schemeSpecificPart?.substringBefore(";phone-context")?.filter { it in DIALABLE_CHARS } ?: ""
             if (num.isNotEmpty()) {
                 dialedDigits.clear().append(num)
-                currentTab = 0
+                openTab(0)
                 return true
             }
         }
         return false
     }
 
-    private fun requestInitialPermissionsAndRoles() {
+    /** Chuyển tab ngay; nếu giao diện chưa dựng thì chỉ ghi nhớ tab sẽ mở. */
+    private fun openTab(index: Int) {
+        if (::pageHost.isInitialized) switchToTab(index, animate = false) else currentTab = index
+    }
+
+    private fun closeKeypadIfOpen() {
+        if (::pageHost.isInitialized && isKeypadOpen) setKeypadOpen(false, animate = false)
+    }
+
+    private fun requestInitialPermissions() {
         val needed = mutableListOf(
             Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.READ_PHONE_NUMBERS,
@@ -594,7 +700,6 @@ class MainDialerActivity : AppCompatActivity() {
         if (missing.isNotEmpty()) {
             permLauncher.launch(missing.toTypedArray())
         }
-        requestRole(RoleManager.ROLE_CALL_SCREENING)
     }
 
     private fun requestRole(roleName: String) {
@@ -1124,6 +1229,7 @@ class MainDialerActivity : AppCompatActivity() {
         if (prevIdx == targetIdx) return
         val dir = if (targetIdx > prevIdx) 1f else -1f
         currentTab = targetIdx
+        if (targetIdx == 0 && CallSessionBus.isMainUiVisible) markMissedCallsSeen()
         floatingDock.selectTab(targetIdx, animate = animate)
         updateDynamicCapsuleStatus()
 
@@ -1244,23 +1350,26 @@ class MainDialerActivity : AppCompatActivity() {
             }
             return true
         }
-        val secret = Regex("^\\*#\\*#(\\d+)#\\*#\\*$").find(code)?.groupValues?.get(1)
+        val secret = DialCodes.secretCode(code)
         if (secret != null) return sendSecretCode(secret)
         // Mã kiểu *#800# của hãng: chỉ gửi khi có ứng dụng đăng ký, nếu không vẫn là mã nhà mạng.
-        val short = Regex("^\\*#(\\d+)#$").find(code)?.groupValues?.get(1)
+        val short = DialCodes.shortSecretCode(code)
         if (short != null && hasSecretCodeReceiver(short)) return sendSecretCode(short)
-        if (isHiddenAppsCode(code)) {
-            val handled = try {
-                val telecom = getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
-                telecom?.handleMmi(code) == true
-            } catch (_: Exception) {
-                false
-            }
-            if (handled) return true
-            // ColorOS chỉ xử lý mã này trong app Điện thoại gốc, nên mở app đó với mã đã điền.
-            openSystemDialer(code)
-        }
+        if (DialCodes.isHiddenAppsCode(code)) return openHiddenApps(code)
         return false
+    }
+
+    /**
+     * "Ẩn ứng dụng" của ColorOS chỉ mở khi phím # cuối cùng được bấm ngay trong app Điện thoại gốc;
+     * điền sẵn cả mã thì app gốc không phản ứng. Vì vậy chừa lại phím # cuối cho người dùng bấm.
+     */
+    private fun openHiddenApps(code: String): Boolean {
+        if (!openSystemDialer(code.dropLast(1))) {
+            Toast.makeText(this, "Không mở được app Điện thoại gốc", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        Toast.makeText(this, "Bấm phím # để mở Ứng dụng ẩn", Toast.LENGTH_LONG).show()
+        return true
     }
 
     private fun sendSecretCode(digits: String): Boolean = try {
@@ -1278,32 +1387,30 @@ class MainDialerActivity : AppCompatActivity() {
         }
     }
 
-    /** Mã "#số#" do người dùng đặt cho "Ẩn ứng dụng" của ColorOS (không phải mã dịch vụ nhà mạng). */
-    private fun isHiddenAppsCode(code: String): Boolean {
-        val digits = Regex("^#(\\d{3,16})#$").find(code)?.groupValues?.get(1) ?: return false
-        val carrierServices = setOf("002", "004", "030", "330", "331", "332", "333", "351", "353")
-        return digits !in carrierServices
-    }
-
-    private fun openSystemDialer(code: String) {
-        try {
-            val telecom = getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
-            val systemDialer = telecom?.systemDialerPackage
-            if (systemDialer == null || systemDialer == packageName) return
-            startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", code, null)).setPackage(systemDialer))
-        } catch (_: Exception) {
-            Toast.makeText(this, "Không mở được app Điện thoại gốc", Toast.LENGTH_SHORT).show()
+    private fun openSystemDialer(code: String): Boolean = try {
+        val telecom = getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
+        val systemDialer = telecom?.systemDialerPackage
+        if (systemDialer == null || systemDialer == packageName) {
+            false
+        } else {
+            startActivity(
+                Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", code, null)).setPackage(systemDialer)
+            )
+            true
         }
+    } catch (_: Exception) {
+        false
     }
 
     /** Nút Gọi trên bàn phím dùng SIM mặc định; nhấn giữ để gọi bằng SIM còn lại. */
     private fun updateKeypadCallLabels() {
         val label = keypadCallLabelTv ?: return
         val hint = keypadCallHintTv ?: return
-        if (repo.getSimPhoneAccounts().size >= 2) {
-            val other = if (prefs.preferredSimSlot == 0) 1 else 0
-            label.text = "Gọi · SIM ${prefs.preferredSimSlot + 1}"
-            hint.text = "Giữ để gọi SIM ${other + 1}"
+        if (simCount >= 2) {
+            // Số đã nhớ SIM riêng thì nút Gọi hiện đúng SIM sẽ dùng cho số đó.
+            val slot = repo.resolveSmartSimSlot(DialCodes.withoutPostDial(dialedDigits.toString())).coerceIn(0, 1)
+            label.text = "Gọi · SIM ${slot + 1}"
+            hint.text = "Giữ để gọi SIM ${2 - slot}"
             hint.visibility = View.VISIBLE
         } else {
             label.text = "Gọi"
@@ -1505,7 +1612,6 @@ class MainDialerActivity : AppCompatActivity() {
         })
 
         // Dual-SIM Selector Pill cleanly placed in header row
-        val simCount = repo.getSimPhoneAccounts().size
         val simPill = TextView(this).apply {
             setPadding(dp(12f), dp(5f), dp(12f), dp(5f))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -1552,7 +1658,11 @@ class MainDialerActivity : AppCompatActivity() {
             }
         }
         UnifiedGlassTokens.attachSpringPress(simPill)
-        if (repo.getSimPhoneAccounts().size < 2) simPill.visibility = View.GONE
+        simPillRefreshFn = {
+            simPill.text = if (simCount >= 2) "SIM ${prefs.preferredSimSlot + 1} ▾" else "SIM 1"
+            simPill.visibility = if (simCount < 2) View.GONE else View.VISIBLE
+        }
+        simPillRefreshFn?.invoke()
         headerRow.addView(simPill)
         wrapper.addView(headerRow)
 
@@ -1606,28 +1716,25 @@ class MainDialerActivity : AppCompatActivity() {
                 setOnClickListener {
                     triggerHaptic()
                     recentFilterIndex = idx
-                    filterBtns.forEachIndexed { bIdx, btn ->
-                        val active = bIdx == recentFilterIndex
-                        btn.background = UnifiedGlassTokens.glassCard(
-                            palette, d, radiusDp = 16f,
-                            tintColor = if (active) palette.accentEmerald else null,
-                            tintStrength = 0.28f
-                        )
-                        btn.setTextColor(if (active) palette.textPrimary else palette.textSecondary)
-                    }
+                    recentFilterRefreshFn?.invoke()
                     applyRecentCallsFilter()
                 }
             }
-            val active = idx == recentFilterIndex
-            pill.background = UnifiedGlassTokens.glassCard(
-                palette, d, radiusDp = 16f,
-                tintColor = if (active) palette.accentEmerald else null,
-                tintStrength = 0.28f
-            )
-            pill.setTextColor(if (active) palette.textPrimary else palette.textSecondary)
             filterBtns.add(pill)
             filterRow.addView(pill)
         }
+        recentFilterRefreshFn = {
+            filterBtns.forEachIndexed { bIdx, btn ->
+                val active = bIdx == recentFilterIndex
+                btn.background = UnifiedGlassTokens.glassCard(
+                    palette, d, radiusDp = 16f,
+                    tintColor = if (active) palette.accentEmerald else null,
+                    tintStrength = 0.28f
+                )
+                btn.setTextColor(if (active) palette.textPrimary else palette.textSecondary)
+            }
+        }
+        recentFilterRefreshFn?.invoke()
 
         val listHost = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -1838,18 +1945,38 @@ class MainDialerActivity : AppCompatActivity() {
                     matchPill.visibility = View.VISIBLE
                     matchIcon.setImageResource(R.drawable.ic_phone_outline)
                     matchIcon.setColorFilter(palette.accentEmerald)
-                    matchText.text = "Dán số: ${VietnamesePhoneClassifier.formatDisplayNumber(clip)}"
+                    matchText.text = if (clip.isEmpty()) {
+                        "Dán số từ khay nhớ"
+                    } else {
+                        "Dán số: ${VietnamesePhoneClassifier.formatDisplayNumber(clip)}"
+                    }
                     matchPill.setOnClickListener {
                         triggerHaptic()
-                        dialedDigits.clear().append(clip)
-                        refreshDialDisplay()
+                        val number = clip.ifEmpty { readClipboardNumber().orEmpty() }
+                        if (number.isEmpty()) {
+                            Toast.makeText(this@MainDialerActivity, "Khay nhớ không có số điện thoại", Toast.LENGTH_SHORT).show()
+                        } else {
+                            dialedDigits.clear().append(number)
+                            refreshDialDisplay()
+                        }
                     }
                 } else {
                     matchPill.visibility = View.GONE
                 }
             } else {
                 tvDigits.visibility = View.VISIBLE
-                tvDigits.text = VietnamesePhoneClassifier.formatDisplayNumber(raw)
+                val shown = if (raw.any { it == ',' || it == ';' }) raw else VietnamesePhoneClassifier.formatDisplayNumber(raw)
+                tvDigits.text = shown
+                // Mã dài thì thu nhỏ chữ để luôn thấy trọn số vừa gõ.
+                tvDigits.setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    when {
+                        shown.length <= 14 -> 30f
+                        shown.length <= 19 -> 24f
+                        shown.length <= 26 -> 18f
+                        else -> 13.5f
+                    }
+                )
 
                 val isDialCode = raw.any { it == '*' || it == '#' }
                 val matched = cachedContacts.firstOrNull {
@@ -1898,15 +2025,20 @@ class MainDialerActivity : AppCompatActivity() {
                     if (isDialCode) {
                         matchIcon.setImageResource(R.drawable.ic_phone_outline)
                         matchIcon.setColorFilter(palette.accentAmber)
-                        if (isHiddenAppsCode(raw)) {
-                            matchText.text = "Mã ColorOS · chạm để mở bằng app Điện thoại gốc"
-                            matchPill.setOnClickListener {
-                                triggerHaptic()
-                                openSystemDialer(raw)
+                        matchPill.setOnClickListener(null)
+                        when {
+                            DialCodes.isHiddenAppsCode(raw) -> {
+                                matchText.text = "Mã Ẩn ứng dụng · chạm để mở app Điện thoại gốc"
+                                matchPill.setOnClickListener {
+                                    triggerHaptic()
+                                    if (openHiddenApps(raw)) {
+                                        dialedDigits.clear()
+                                        refreshDialDisplay()
+                                    }
+                                }
                             }
-                        } else {
-                            matchText.text = "Mã nhà mạng · bấm Gọi để thực hiện"
-                            matchPill.setOnClickListener(null)
+                            DialCodes.isCompleteCarrierCode(raw) -> matchText.text = "Mã nhà mạng · bấm Gọi để thực hiện"
+                            else -> matchText.text = "Đang nhập mã · kết thúc bằng phím #"
                         }
                     } else if (verdict != null && (verdict.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
                             verdict.trustLevel == CallerTrustLevel.SUSPICIOUS_ANNOY ||
@@ -1939,6 +2071,7 @@ class MainDialerActivity : AppCompatActivity() {
                     }
                 }
             }
+            updateKeypadCallLabels()
             applyRecentCallsFilter()
         }
         keypadRefreshFn = ::refreshDialDisplay
@@ -1951,7 +2084,7 @@ class MainDialerActivity : AppCompatActivity() {
             listOf("1" to "∞", "2" to "ABC", "3" to "DEF"),
             listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
             listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
-            listOf("*" to "", "0" to "+", "#" to "")
+            listOf("*" to ",", "0" to "+", "#" to ";")
         )
         val keyH = dp(54f)
         val gap = dp(9f)
@@ -1974,17 +2107,37 @@ class MainDialerActivity : AppCompatActivity() {
                     background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
                     setOnClickListener {
                         LiquidKeyAudioEngine.playKeyFeedback(this@MainDialerActivity, prefs, numStr.first())
-                        if (dialedDigits.length < 18) {
+                        if (dialedDigits.length < MAX_DIAL_LENGTH) {
                             dialedDigits.append(numStr)
-                            if (handleSpecialDialCode(dialedDigits.toString())) dialedDigits.clear()
+                            if ((numStr == "#" || numStr == "*") && handleSpecialDialCode(dialedDigits.toString())) dialedDigits.clear()
                             refreshDialDisplay()
                         }
                     }
-                    if (numStr == "0") {
+                    val longPressChar = when (numStr) {
+                        "0" -> "+"
+                        "*" -> ","
+                        "#" -> ";"
+                        else -> null
+                    }
+                    if (longPressChar != null) {
+                        contentDescription = when (numStr) {
+                            "0" -> "0. Nhấn giữ để nhập dấu cộng"
+                            "*" -> "Sao. Nhấn giữ để thêm khoảng nghỉ"
+                            else -> "Thăng. Nhấn giữ để chờ xác nhận"
+                        }
                         setOnLongClickListener {
                             triggerHaptic()
-                            dialedDigits.append("+")
-                            refreshDialDisplay()
+                            // Nghỉ và chờ chỉ có nghĩa khi đứng sau một số.
+                            if (dialedDigits.length < MAX_DIAL_LENGTH && (numStr == "0" || dialedDigits.isNotEmpty())) {
+                                dialedDigits.append(longPressChar)
+                                refreshDialDisplay()
+                            }
+                            true
+                        }
+                    } else if (numStr == "1") {
+                        setOnLongClickListener {
+                            triggerHaptic()
+                            callVoicemail()
                             true
                         }
                     } else {
@@ -2063,7 +2216,6 @@ class MainDialerActivity : AppCompatActivity() {
         }
         UnifiedGlassTokens.attachSpringPress(btnCollapse)
 
-        val keypadSimCount = repo.getSimPhoneAccounts().size
         fun placeFromKeypad(slot: Int?) {
             triggerHaptic()
             if (dialedDigits.isEmpty()) {
@@ -2072,10 +2224,10 @@ class MainDialerActivity : AppCompatActivity() {
                     dialedDigits.append(lastNum)
                     refreshDialDisplay()
                 }
-            } else if (slot == null) {
-                repo.placeCall(dialedDigits.toString())
-            } else {
-                repo.placeCall(dialedDigits.toString(), slot)
+            } else if (repo.placeCall(dialedDigits.toString(), slot)) {
+                // Đã gọi thì dọn ô nhập như app gốc; bấm Gọi khi ô trống sẽ hiện lại số vừa gọi.
+                dialedDigits.clear()
+                refreshDialDisplay()
             }
         }
         val callLabelTv = TextView(this).apply {
@@ -2110,11 +2262,10 @@ class MainDialerActivity : AppCompatActivity() {
             addView(labelRow)
             addView(callHintTv)
             setOnClickListener { placeFromKeypad(null) }
-            if (keypadSimCount >= 2) {
-                setOnLongClickListener {
-                    placeFromKeypad(if (prefs.preferredSimSlot == 0) 1 else 0)
-                    true
-                }
+            setOnLongClickListener {
+                if (simCount < 2) return@setOnLongClickListener false
+                placeFromKeypad(if (repo.resolveSmartSimSlot(DialCodes.withoutPostDial(dialedDigits.toString())) == 0) 1 else 0)
+                true
             }
         }
         UnifiedGlassTokens.attachSpringPress(btnCall)
@@ -2150,19 +2301,57 @@ class MainDialerActivity : AppCompatActivity() {
         return sheet
     }
 
+    /**
+     * Có số điện thoại trong khay nhớ không. Trả về số, chuỗi rỗng nếu biết là có số nhưng chưa đọc,
+     * hoặc null nếu không có. Từ Android 12 đọc nội dung sẽ làm máy hiện thông báo "đã dán", nên chỉ
+     * xem phần mô tả và để dành việc đọc cho lúc người dùng chạm.
+     */
     private fun getClipboardPhoneNumber(): String? = try {
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val txt = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim() ?: return null
-        val digits = txt.filter { it.isDigit() || it == '+' }
-        if (digits.length in 8..15) digits else null
+        val desc = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.primaryClipDescription
+        when {
+            desc == null || !desc.hasMimeType("text/*") -> null
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> readClipboardNumber()
+            desc.classificationStatus == android.content.ClipDescription.CLASSIFICATION_COMPLETE &&
+                desc.getConfidenceScore(android.view.textclassifier.TextClassifier.TYPE_PHONE) >= 0.4f &&
+                System.currentTimeMillis() - desc.timestamp < 10L * 60L * 1000L -> ""
+            else -> null
+        }
     } catch (_: Throwable) {
         null
     }
+
+    private fun readClipboardNumber(): String? = try {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val digits = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim()?.filter { it.isDigit() || it == '+' }
+        digits?.takeIf { it.length in 8..15 }
+    } catch (_: Throwable) {
+        null
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun callVoicemail() {
+        try {
+            val telecom = getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            val handle = repo.getSimPhoneAccounts().getOrNull(prefs.preferredSimSlot)
+            if (telecom?.getVoiceMailNumber(handle).isNullOrBlank()) {
+                Toast.makeText(this, "SIM này chưa có hộp thư thoại", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val extras = Bundle()
+            if (handle != null) extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
+            telecom?.placeCall(Uri.fromParts("voicemail", "", null), extras)
+        } catch (_: Throwable) {
+            Toast.makeText(this, "Không gọi được hộp thư thoại", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun t9Of(text: String): String = notesT9Cache.getOrPut(text) { VietnameseT9Matcher.nameToT9Digits(text) }
 
     private fun applyRecentCallsFilter() {
         val q = VietnameseT9Matcher.stripVietnameseAccents(recentSearchQuery.trim())
         val dialFilter = if (isKeypadOpen) dialedDigits.toString().trim() else ""
 
+        val notes = if (dialFilter.isEmpty()) emptyMap() else prefs.getAllCallNotes()
         val filtered = cachedRecentCalls.filter { item ->
             val passesTab = when (recentFilterIndex) {
                 1 -> item.callType == CallLog.Calls.MISSED_TYPE
@@ -2176,9 +2365,9 @@ class MainDialerActivity : AppCompatActivity() {
                 nameClean.contains(q) || item.assessment.normalizedNumber.contains(q)
             }
             val passesT9Dial = if (dialFilter.isEmpty()) true else {
-                val t9Name = VietnameseT9Matcher.nameToT9Digits(item.cachedName ?: "")
-                val noteStr = prefs.getCallNote(item.assessment.normalizedNumber)
-                val t9Note = if (noteStr.isNotEmpty()) VietnameseT9Matcher.nameToT9Digits(noteStr) else ""
+                val t9Name = item.cachedName?.let { t9Of(it) } ?: ""
+                val noteStr = notes[item.assessment.normalizedNumber].orEmpty()
+                val t9Note = if (noteStr.isNotEmpty()) t9Of(noteStr) else ""
                 VietnameseT9Matcher.matches(dialFilter, item.assessment.normalizedNumber, t9Name) ||
                     (t9Note.isNotEmpty() && VietnameseT9Matcher.matches(dialFilter, "", t9Note))
             }
@@ -2263,6 +2452,13 @@ class MainDialerActivity : AppCompatActivity() {
                 title = "Lịch sử cuộc gọi"
             ) { showNumberHistorySheet(displayTitle, item.number) }
         )
+        if (norm.isNotEmpty() && RecordingStore.hasAnyFor(this, norm)) menuRows.add(
+            FloatingGlassContextPopup.MenuRow(
+                iconRes = R.drawable.ic_record_dot,
+                title = "Bản ghi âm",
+                accentColor = palette.accentCoral
+            ) { RecordingUi.showRecordings(this, palette, "Bản ghi âm · $displayTitle", setOf(norm)) }
+        )
         if (!isServiceNumber) menuRows.add(
             FloatingGlassContextPopup.MenuRow(
                 iconRes = R.drawable.ic_alarm_callback,
@@ -2290,24 +2486,21 @@ class MainDialerActivity : AppCompatActivity() {
                 isDestructive = true
             ) {
                 if (norm.isNotEmpty()) {
-                    prefs.saveUserTag(norm, "Chặn từ Nhật ký", CallerTrustLevel.SCAM_BLOCKED)
-                    if (prefs.autoSyncSystemBlocked) {
-                        SystemBlockedNumberSync.pushNumberToSystem(this, norm)
-                    }
+                    repo.blockNumber(norm, "Chặn từ Nhật ký")
                     rebuildShieldPageOnly()
                     refreshDataAsync()
                     // Undo window instead of a dead-end toast.
                     val undoDialog = android.app.AlertDialog.Builder(this)
                         .setMessage("Đã chặn $displayTitle")
                         .setPositiveButton("Hoàn tác") { _, _ ->
-                            prefs.removeUserTag(norm)
+                            repo.unblockNumber(norm)
                             rebuildShieldPageOnly()
                             refreshDataAsync()
                         }
                         .setNegativeButton("Đóng", null)
                         .show()
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                        { if (undoDialog.isShowing) undoDialog.dismiss() }, 6000L
+                        { if (!isDestroyed && undoDialog.isShowing) undoDialog.dismiss() }, 6000L
                     )
                 }
             }
@@ -2505,7 +2698,7 @@ class MainDialerActivity : AppCompatActivity() {
             palette = palette,
             contact = contact,
             history = history,
-            simCount = repo.getSimPhoneAccounts().size,
+            simCount = simCount,
             actions = ContactDetailActions(
                 call = { number, slot ->
                     triggerHaptic()
@@ -2514,7 +2707,7 @@ class MainDialerActivity : AppCompatActivity() {
                 sms = { number -> ZaloLauncher.openSmsComposer(this, number) },
                 zalo = { number -> ZaloLauncher.openZaloChat(this, number) },
                 toggleStar = {
-                    ioExecutor.execute {
+                    runInBackground {
                         val ok = ContactMerger.allIds(contact).map {
                             ContactMaintenanceEngine.setContactStarred(this@MainDialerActivity, it, !contact.isStarred)
                         }.all { it }
@@ -2526,14 +2719,18 @@ class MainDialerActivity : AppCompatActivity() {
                 },
                 edit = { showEditContactSheet(contact) },
                 block = { number ->
-                    prefs.addBlockedNumber(number)
-                    prefs.saveUserTag(number, "Đã chặn thủ công", CallerTrustLevel.SCAM_BLOCKED)
+                    repo.blockNumber(number, "Đã chặn thủ công")
                     Toast.makeText(this, "Đã chặn ${contact.name}", Toast.LENGTH_SHORT).show()
                     refreshDataAsync()
                 },
                 loadNote = { number -> prefs.getCallNote(number) },
                 saveNote = { number, note -> prefs.saveCallNote(number, note) },
-                bindPhoto = { view, uri -> bindThumbnail(view, uri) }
+                bindPhoto = { view, uri -> bindThumbnail(view, uri) },
+                recordings = if (numbers.any { RecordingStore.hasAnyFor(this, it) }) {
+                    { RecordingUi.showRecordings(this, palette, "Bản ghi âm · ${contact.name}", numbers) }
+                } else {
+                    null
+                }
             )
         )
     }
@@ -2547,7 +2744,7 @@ class MainDialerActivity : AppCompatActivity() {
             target.background = CircleBitmapDrawable(cached)
             return
         }
-        ioExecutor.execute {
+        runInBackground {
             val bitmap = try {
                 contentResolver.openInputStream(android.net.Uri.parse(uri))?.use {
                     android.graphics.BitmapFactory.decodeStream(it)
@@ -2766,8 +2963,7 @@ class MainDialerActivity : AppCompatActivity() {
                 setOnClickListener {
                     triggerHaptic()
                     val number = item.assessment.normalizedNumber
-                    prefs.removeBlockedNumber(number)
-                    prefs.removeUserTag(number)
+                    repo.unblockNumber(number)
                     Toast.makeText(this@MainDialerActivity, "Đã bỏ chặn ${item.assessment.displayNumber}", Toast.LENGTH_SHORT).show()
                     refreshDataAsync()
                 }
@@ -3037,6 +3233,8 @@ class MainDialerActivity : AppCompatActivity() {
         }
         val permHolder = FrameLayout(this).apply { addView(permCardView) }
         permCardHolder = permHolder
+        settingsCol.addView(buildRecordingSettings())
+
         val permAccordion = buildAccordionCard(
             key = "coloros_perms",
             iconRes = R.drawable.ic_check_circle,
@@ -3593,7 +3791,7 @@ class MainDialerActivity : AppCompatActivity() {
                 })
                 setOnClickListener {
                     triggerHaptic()
-                    ioExecutor.execute {
+                    runInBackground {
                         val report = SystemBlockedNumberSync.syncTwoWay(this@MainDialerActivity)
                         runOnUiThread {
                             Toast.makeText(this@MainDialerActivity, report.message, Toast.LENGTH_LONG).show()
@@ -3638,6 +3836,144 @@ class MainDialerActivity : AppCompatActivity() {
 
         scroll.addView(col)
         return page
+    }
+
+    // ---- cài đặt ghi âm cuộc gọi ------------------------------------------------------------
+
+    private fun recordStatus(): Pair<String, Int> = when (CallRecorder.readiness(this)) {
+        CallRecorder.Readiness.TWO_WAY -> "Hai chiều" to palette.accentEmerald
+        CallRecorder.Readiness.MIC -> "Bằng mic" to palette.accentEmerald
+        CallRecorder.Readiness.NEEDS_SETUP -> "Chưa bật" to palette.accentAmber
+    }
+
+    private fun refreshRecordBadge() {
+        val tv = recordBadgeTv ?: return
+        val (label, color) = recordStatus()
+        tv.text = label
+        tv.setTextColor(color)
+    }
+
+    private fun keepDaysLabel(days: Int): String = if (days <= 0) "Giữ mãi" else "Tự xóa sau $days ngày"
+
+    private fun buildRecordingSettings(): View {
+        val (badge, badgeColor) = recordStatus()
+        return buildAccordionCard(
+            key = "recording",
+            iconRes = R.drawable.ic_record_dot,
+            title = "Ghi âm cuộc gọi",
+            badgeText = badge,
+            badgeColor = badgeColor,
+            onBadgeReady = { recordBadgeTv = it }
+        ) { content ->
+            content.addView(buildSettingsLink(R.drawable.ic_tools_clean, "Thiết lập ghi âm", "Quyền micro, trợ năng và ghi hai chiều bằng Shizuku") { _ ->
+                RecordingUi.showSetup(this, palette) { refreshRecordBadge() }
+            })
+            content.addView(buildSettingsLink(R.drawable.ic_history_detail, "Nghe lại các bản ghi", "Nghe, chia sẻ, lưu ra máy hoặc xóa") { _ ->
+                RecordingUi.showRecordings(this, palette)
+            })
+            content.addView(buildSettingsLink(R.drawable.ic_headset_voice, "Tự động ghi âm", prefs.autoRecordMode.title) { sub ->
+                pickAutoRecordMode(sub)
+            })
+            content.addView(buildGlassToggleCard(
+                iconRes = R.drawable.ic_call_speaker,
+                title = "Tự bật loa ngoài khi ghi bằng mic",
+                subtitle = "Để thu rõ tiếng người bên kia. Không áp dụng khi ghi hai chiều hoặc đang đeo tai nghe",
+                checked = prefs.recordAutoSpeaker
+            ) { prefs.recordAutoSpeaker = it })
+            content.addView(buildSettingsLink(R.drawable.ic_trash_delete, "Thời gian giữ bản ghi", keepDaysLabel(prefs.recordKeepDays)) { sub ->
+                val options = listOf(0, 30, 90, 180)
+                LiquidGlassBottomSheet.showActions(
+                    context = this,
+                    palette = palette,
+                    title = "Thời gian giữ bản ghi",
+                    subtitle = "Bản ghi quá hạn sẽ bị xóa khỏi ứng dụng. Bản đã lưu ra máy không bị ảnh hưởng.",
+                    actions = options.map { days ->
+                        LiquidGlassBottomSheet.ActionRow(
+                            iconRes = R.drawable.ic_clock_schedule,
+                            title = keepDaysLabel(days) + if (days == prefs.recordKeepDays) " · đang chọn" else "",
+                            accentColor = if (days == prefs.recordKeepDays) palette.accentEmerald else null
+                        ) {
+                            prefs.recordKeepDays = days
+                            sub.text = keepDaysLabel(days)
+                        }
+                    }
+                )
+            })
+        }
+    }
+
+    private fun pickAutoRecordMode(sub: TextView) {
+        LiquidGlassBottomSheet.showActions(
+            context = this,
+            palette = palette,
+            title = "Tự động ghi âm",
+            subtitle = "Bắt đầu ghi ngay khi hai bên kết nối. Bấm ô “Ghi âm” trong cuộc gọi để dừng.",
+            actions = AutoRecordMode.entries.map { mode ->
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_record_dot,
+                    title = mode.title + if (mode == prefs.autoRecordMode) " · đang chọn" else "",
+                    accentColor = if (mode == prefs.autoRecordMode) palette.accentEmerald else null
+                ) {
+                    val apply = {
+                        prefs.autoRecordMode = mode
+                        sub.text = mode.title
+                        if (mode != AutoRecordMode.OFF && CallRecorder.readiness(this) == CallRecorder.Readiness.NEEDS_SETUP) {
+                            RecordingUi.showSetup(this, palette) { refreshRecordBadge() }
+                        }
+                    }
+                    if (mode == AutoRecordMode.OFF || prefs.recordConsentShown) {
+                        apply()
+                    } else {
+                        RecordingUi.showConsent(this, palette) {
+                            prefs.recordConsentShown = true
+                            apply()
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    /** Một dòng cài đặt chạm để mở; dòng phụ được truyền lại để cập nhật tại chỗ. */
+    private fun buildSettingsLink(iconRes: Int, title: String, subtitle: String, onClick: (TextView) -> Unit): View {
+        val d = resources.displayMetrics.density
+        val sub = TextView(this).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(palette.textSecondary)
+            setPadding(0, dp(2f), 0, 0)
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
+            setOnClickListener {
+                triggerHaptic()
+                onClick(sub)
+            }
+        }
+        row.addView(FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f)).apply { marginEnd = dp(11f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 11f, tintColor = palette.accentEmerald, tintStrength = 0.20f)
+            addView(vecIcon(iconRes, 17f, palette.textPrimary), FrameLayout.LayoutParams(dp(17f), dp(17f), Gravity.CENTER))
+        })
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+        })
+        col.addView(sub)
+        row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(vecIcon(R.drawable.ic_chevron_down, 16f, palette.textMuted).apply { rotation = -90f })
+        UnifiedGlassTokens.attachSpringPress(row)
+        return row
     }
 
     private fun buildAccordionCard(
@@ -3831,7 +4167,7 @@ class MainDialerActivity : AppCompatActivity() {
         listOf(
             "1 · Trình gọi mặc định: để nhận và thực hiện cuộc gọi.",
             "2 · Lọc cuộc gọi rác: chặn trước khi đổ chuông.",
-            "3 · Hiển thị trên màn hình khóa: viên thuốc và cuộc gọi đến khi khóa máy.",
+            "3 · Hiển thị trên ứng dụng khác: viên thuốc nổi và thẻ cuộc gọi đến.",
             "4 · Chạy nền: để hệ thống không tắt ứng dụng."
         ).forEach { line ->
             content.addView(TextView(this).apply {
@@ -3954,7 +4290,8 @@ class MainDialerActivity : AppCompatActivity() {
             (getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)?.defaultDialerPackage == packageName
         }
         val isScreeningHeld = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            rm?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
+            // Trình gọi mặc định đã tự được lọc cuộc gọi, không cần cấp thêm vai trò riêng.
+            isDialerHeld || rm?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
         } else true
         val canOverlay = Settings.canDrawOverlays(this)
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -3963,7 +4300,7 @@ class MainDialerActivity : AppCompatActivity() {
         val checks = listOf(
             Triple("Trình gọi điện mặc định", isDialerHeld) { requestRole(RoleManager.ROLE_DIALER) },
             Triple("Dịch vụ lọc cuộc gọi rác", isScreeningHeld) { requestRole(RoleManager.ROLE_CALL_SCREENING) },
-            Triple("Hiển thị trên màn hình khóa", canOverlay) {
+            Triple("Hiển thị trên ứng dụng khác", canOverlay) {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             },
             Triple("Chạy nền không tối ưu pin", ignoringBattery) {
@@ -4433,7 +4770,7 @@ class MainDialerActivity : AppCompatActivity() {
                 title = if (contact.isStarred) "Bỏ Yêu thích (★)" else "Ghim Yêu thích (★)",
                 accentColor = palette.accentAmber
             ) {
-                ioExecutor.execute {
+                runInBackground {
                     val ok = ContactMerger.allIds(contact).map {
                         ContactMaintenanceEngine.setContactStarred(this@MainDialerActivity, it, !contact.isStarred)
                     }.all { it }
@@ -4666,7 +5003,7 @@ class MainDialerActivity : AppCompatActivity() {
                         title = "Đồng bộ từ Danh sách chặn hệ thống",
                         accentColor = palette.accentEmerald
                     ) {
-                        ioExecutor.execute {
+                        runInBackground {
                             val rep = SystemBlockedNumberSync.syncTwoWay(this)
                             runOnUiThread {
                                 Toast.makeText(this, rep.message, Toast.LENGTH_LONG).show()
@@ -4679,17 +5016,14 @@ class MainDialerActivity : AppCompatActivity() {
             )
             return
         }
-        val rows = blocked.take(25).map { num ->
+        val rows = blocked.take(300).map { num ->
             val formatted = VietnamesePhoneClassifier.formatDisplayNumber(num)
             LiquidGlassBottomSheet.ActionRow(
                 iconRes = R.drawable.ic_status_blocked,
                 title = "Bỏ chặn · $formatted",
                 accentColor = palette.accentCoral
             ) {
-                prefs.removeBlockedNumber(num)
-                if (prefs.autoSyncSystemBlocked) {
-                    SystemBlockedNumberSync.removeNumberFromSystem(this, num)
-                }
+                repo.unblockNumber(num)
                 Toast.makeText(this, "Đã bỏ chặn $formatted (App & Hệ thống)", Toast.LENGTH_SHORT).show()
                 rebuildShieldPageOnly()
                 refreshDataAsync()
@@ -4793,6 +5127,11 @@ class MainDialerActivity : AppCompatActivity() {
     }
 
     private fun showAutoRedialOffer(rawNum: String) {
+        // Vòng gọi lại đang chạy cho chính số này thì để nó đếm tiếp lần sau.
+        if (autoRedialActiveLoop && autoRedialNumber == rawNum) {
+            updateDynamicCapsuleStatus()
+            return
+        }
         stopAutoRedial()
         autoRedialNumber = rawNum
         autoRedialTv?.text = "Máy bận · ${VietnamesePhoneClassifier.formatDisplayNumber(rawNum)}"
@@ -4808,6 +5147,7 @@ class MainDialerActivity : AppCompatActivity() {
         val target = autoRedialNumber ?: return
         mainUiHandler.removeCallbacks(dismissRedialOffer)
         autoRedialActiveLoop = true
+        autoRedialStartedAtMs = System.currentTimeMillis()
         autoRedialRemainingTries = 3
         autoRedialCountdownSec = 15
         autoRedialActionBtn?.visibility = View.GONE
@@ -4868,7 +5208,7 @@ class MainDialerActivity : AppCompatActivity() {
                 numericOnly = true,
                 confirmLabel = "Lưu danh bạ"
             ) { phone ->
-                ioExecutor.execute {
+                runInBackground {
                     val ok = ContactMaintenanceEngine.insertNewContact(this@MainDialerActivity, cleanName, phone)
                     runOnUiThread {
                         Toast.makeText(
@@ -4897,13 +5237,13 @@ class MainDialerActivity : AppCompatActivity() {
                 if (legacy11.isEmpty()) {
                     Toast.makeText(this, "Danh bạ của bạn không có đầu số cũ 11 số.", Toast.LENGTH_SHORT).show()
                 } else {
-                    ioExecutor.execute {
+                    runInBackground {
                         var updated = 0
                         for (cand in legacy11) {
                             if (ContactMaintenanceEngine.updateContactPhoneNumber(
                                     this@MainDialerActivity,
                                     cand.contact.id,
-                                    cand.contact.phoneNumber,
+                                    cand.contact.rawNumber,
                                     cand.converted10Digit
                                 )
                             ) updated++
@@ -5025,10 +5365,7 @@ class MainDialerActivity : AppCompatActivity() {
                                 title = "Bỏ chặn & thêm vào VIP vượt rào",
                                 accentColor = palette.accentEmerald
                             ) {
-                                prefs.addVipNumber(entry.normalizedNumber)
-                                if (prefs.autoSyncSystemBlocked) {
-                                    SystemBlockedNumberSync.removeNumberFromSystem(this, entry.normalizedNumber)
-                                }
+                                repo.trustNumber(entry.normalizedNumber)
                                 Toast.makeText(this, "Đã bỏ chặn & thêm ${entry.displayNumber} vào VIP!", Toast.LENGTH_LONG).show()
                                 rebuildShieldPageOnly()
                                 refreshDataAsync()
@@ -5074,10 +5411,7 @@ class MainDialerActivity : AppCompatActivity() {
                     title = "Chặn số này & Xóa khỏi Nhật ký",
                     accentColor = palette.accentCoral
                 ) {
-                    if (norm.isNotEmpty()) {
-                        prefs.saveUserTag(norm, "Đã chặn thủ công", CallerTrustLevel.SCAM_BLOCKED)
-                        if (prefs.autoSyncSystemBlocked) SystemBlockedNumberSync.pushNumberToSystem(this, norm)
-                    }
+                    repo.blockNumber(norm, "Đã chặn thủ công")
                     deleteCallGroupNow(group)
                 },
                 LiquidGlassBottomSheet.ActionRow(
@@ -5095,7 +5429,7 @@ class MainDialerActivity : AppCompatActivity() {
         // Optimistic instant UI removal + async Android CallLog deletion
         cachedRecentCalls = cachedRecentCalls.filterNot { it.id in idSet }
         applyRecentCallsFilter()
-        ioExecutor.execute {
+        runInBackground {
             val deleted = repo.deleteCallLogIds(ids)
             runOnUiThread {
                 Toast.makeText(
@@ -5125,10 +5459,7 @@ class MainDialerActivity : AppCompatActivity() {
             SwipeActionOption.DELETE_OPTIONS -> showDeleteCallGroupSheet(group)
             SwipeActionOption.BLOCK_NOW -> {
                 if (norm.isNotEmpty()) {
-                    prefs.saveUserTag(norm, "Chặn nhanh bằng vuốt", CallerTrustLevel.SCAM_BLOCKED)
-                    if (prefs.autoSyncSystemBlocked) {
-                        SystemBlockedNumberSync.pushNumberToSystem(this, norm)
-                    }
+                    repo.blockNumber(norm, "Chặn nhanh bằng vuốt")
                     Toast.makeText(this, "Đã chặn ${item.assessment.displayNumber}", Toast.LENGTH_SHORT).show()
                     refreshDataAsync()
                 }
@@ -5252,7 +5583,7 @@ class MainDialerActivity : AppCompatActivity() {
     }
 
     private fun openNumberInKeypadForEdit(rawNumber: String) {
-        val clean = rawNumber.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+        val clean = rawNumber.filter { it in DIALABLE_CHARS }
         if (clean.isEmpty()) return
         dialedDigits.clear().append(clean)
         if (currentTab != 0) {
@@ -5283,6 +5614,7 @@ class MainDialerActivity : AppCompatActivity() {
                     CallLog.Calls.MISSED_TYPE -> "Cuộc gọi nhỡ"
                     CallLog.Calls.OUTGOING_TYPE -> "Gọi đi"
                     CallLog.Calls.BLOCKED_TYPE -> "Đã chặn"
+                    CallLog.Calls.REJECTED_TYPE -> "Đã từ chối"
                     else -> "Gọi đến"
                 }
                 val rel = DateUtils.getRelativeTimeSpanString(
@@ -5312,7 +5644,7 @@ class MainDialerActivity : AppCompatActivity() {
                     val idSet = ids.toSet()
                     cachedRecentCalls = cachedRecentCalls.filterNot { it.id in idSet }
                     applyRecentCallsFilter()
-                    ioExecutor.execute {
+                    runInBackground {
                         val del = repo.deleteCallLogIds(ids)
                         runOnUiThread {
                             Toast.makeText(
@@ -5356,7 +5688,7 @@ class MainDialerActivity : AppCompatActivity() {
                         initialText = contact.name,
                         confirmLabel = "Lưu tên"
                     ) { newName ->
-                        ioExecutor.execute {
+                        runInBackground {
                             val ok = ContactMaintenanceEngine.updateContactDisplayName(this@MainDialerActivity, contact.id, newName)
                             runOnUiThread {
                                 Toast.makeText(
@@ -5386,11 +5718,11 @@ class MainDialerActivity : AppCompatActivity() {
                     ) { newPhone ->
                         val cleanPhone = newPhone.trim()
                         if (cleanPhone.isEmpty()) return@showTextInput
-                        ioExecutor.execute {
+                        runInBackground {
                             val ok = ContactMaintenanceEngine.updateContactPhoneNumber(
                                 this@MainDialerActivity,
                                 contact.id,
-                                contact.phoneNumber,
+                                contact.rawNumber,
                                 cleanPhone
                             )
                             runOnUiThread {
@@ -5420,7 +5752,7 @@ class MainDialerActivity : AppCompatActivity() {
                     title = "Xác nhận xóa ${contact.name}",
                     accentColor = palette.accentCoral
                 ) {
-                    ioExecutor.execute {
+                    runInBackground {
                         val ok = ContactMaintenanceEngine.deleteContact(this@MainDialerActivity, contact.id)
                         runOnUiThread {
                             Toast.makeText(

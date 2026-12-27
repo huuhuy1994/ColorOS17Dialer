@@ -52,8 +52,18 @@ data class CallerAssessment(
     val shouldDisallow: Boolean,
     val shouldSilence: Boolean,
     val reportCount: Int = 0,
-    val riskScore: Int = 0
-)
+    val riskScore: Int = 0,
+    /** Tên trong danh bạ; null nếu số chưa lưu. Nhãn (categoryLabel) có thể là "Số an toàn", "VIP ưu tiên"… */
+    val contactName: String? = null
+) {
+    /** Dòng tên lớn trên màn hình gọi: tên danh bạ, đơn vị đã xác minh, hoặc chính số điện thoại. */
+    val titleText: String
+        get() = when {
+            !contactName.isNullOrBlank() -> contactName
+            trustLevel == CallerTrustLevel.VERIFIED_UTILITY -> categoryLabel.removePrefix("Đã xác minh · ")
+            else -> displayNumber
+        }
+}
 
 data class ContactItem(
     val id: Long,
@@ -64,7 +74,9 @@ data class ContactItem(
     val isStarred: Boolean = false,
     /** Các số khác của cùng một tên (sau khi gộp liên hệ trùng tên). */
     val extraNumbers: List<ContactItem> = emptyList(),
-    val photoUri: String? = null
+    val photoUri: String? = null,
+    /** Số đúng như lưu trong danh bạ (chưa định dạng lại), dùng khi sửa hoặc đổi số. */
+    val rawNumber: String = phoneNumber
 )
 
 data class RecentCallItem(

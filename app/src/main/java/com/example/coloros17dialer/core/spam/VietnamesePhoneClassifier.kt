@@ -197,7 +197,10 @@ object VietnamesePhoneClassifier {
                 hourOfDay24 = cfg.hourOfDay24
             )
         )
-        return rawResult.copy(riskScore = risk.riskScore)
+        return rawResult.copy(
+            riskScore = risk.riskScore,
+            contactName = cfg.contactName?.trim()?.takeIf { it.isNotEmpty() }
+        )
     }
 
     private fun classifyCore(rawNumber: String?, cfg: ConfigSnapshot): CallerAssessment {

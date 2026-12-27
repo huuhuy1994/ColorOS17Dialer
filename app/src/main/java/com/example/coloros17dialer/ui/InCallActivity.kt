@@ -3,6 +3,7 @@ package com.example.coloros17dialer.ui
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.hardware.Sensor
@@ -20,8 +21,8 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.telecom.Call
+import android.telecom.CallAudioState
 import android.telecom.TelecomManager
-import android.telephony.SmsManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -42,8 +43,12 @@ import com.example.coloros17dialer.core.data.TelecomRepository
 import com.example.coloros17dialer.core.model.CallerAssessment
 import com.example.coloros17dialer.core.model.CallerTrustLevel
 import com.example.coloros17dialer.core.poster.ContactPosterStore
+import com.example.coloros17dialer.core.record.CallRecorder
 import com.example.coloros17dialer.core.sensor.SmartCallGestureEngine
+import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
+import com.example.coloros17dialer.core.util.DialCodes
 import com.example.coloros17dialer.core.util.VipFlashController
+import com.example.coloros17dialer.core.util.formatCallDuration
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.core.voice.CallerVoiceAnnouncer
 import com.example.coloros17dialer.service.CallSessionBus
@@ -77,6 +82,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     private lateinit var secondaryCallTitleTv: TextView
     private lateinit var secondaryCallStateTv: TextView
     private lateinit var btnMergeSecondary: TextView
+    private lateinit var btnSwapSecondary: TextView
     private lateinit var preCallContextBox: LinearLayout
     private lateinit var preCallContextTv: TextView
     private lateinit var privacyUnlockBtn: LinearLayout
@@ -117,16 +123,19 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
 
-    private var proximityWakeLock: PowerManager.WakeLock? = null
     private var currentAssessment: CallerAssessment? = null
+    /** Tên của các số đã tra trong màn hình này, để mỗi lần cập nhật không phải hỏi lại danh bạ. */
+    private val secondaryNames = HashMap<String, String>()
     private var rawNumber: String = ""
     private var lastAppliedTrustLevel: CallerTrustLevel? = null
     private var lastUiMode: Int = 0 // 0=init, 1=ringing, 2=active
 
-    private var isMuted = false
-    private var isSpeaker = false
-    private var isOnHold = false
     private var isDtmfOpen = false
+    private val tileViews = LinkedHashMap<String, LinearLayout>()
+    private var gestureMode = ""
+    private var simPickerShownFor: Call? = null
+    private var endingShown = false
+    private val finishAfterEnd = Runnable { finish() }
     private var lastPowerPressMs = 0L
     private var savedRingVolumeBeforePickup: Int? = null
     private val dtmfHistory = StringBuilder()
@@ -165,11 +174,16 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     private val timerRunnable = object : Runnable {
         override fun run() {
             val start = CallSessionBus.callConnectedAtMs
-            if (start > 0L) {
-                val sec = ((System.currentTimeMillis() - start) / 1000L).coerceAtLeast(0L)
-                val mm = sec / 60L
-                val ss = sec % 60L
-                topCapsuleTv.text = String.format("%02d:%02d · HD Voice", mm, ss)
+            if (start > 0L && !endingShown) {
+                topCapsuleTv.text = buildString {
+                    append(formatCallDuration(System.currentTimeMillis() - start))
+                    val call = CallSessionBus.activeCall
+                    when {
+                        CallSessionBus.getStateOf(call) == Call.STATE_HOLDING -> append(" · Đang giữ máy")
+                        call?.details?.hasProperty(Call.Details.PROPERTY_HIGH_DEF_AUDIO) == true -> append(" · HD Voice")
+                    }
+                }
+                updateRecordTile()
                 timerHandler.postDelayed(this, 1000L)
             }
         }
@@ -182,7 +196,6 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             setShowWhenLocked(true)
             setTurnScreenOn(true)
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
 
         prefs = DialerPrefs(this)
@@ -197,22 +210,40 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             isAppearanceLightNavigationBars = !palette.isDark
         }
 
-        acquireProximityWakeLock()
         buildUnifiedInCallUi()
         CallSessionBus.addListener(this)
 
         val call = CallSessionBus.activeCall
-        @Suppress("DEPRECATION")
-        val state = if (call != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) call.details.state else call.state
-        } else Call.STATE_RINGING
-        onCallUpdated(call, state)
+        onCallUpdated(call, CallSessionBus.getStateOf(call))
+        answerIfRequested(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val call = CallSessionBus.activeCall
+        onCallUpdated(call, CallSessionBus.getStateOf(call))
+        answerIfRequested(intent)
+    }
+
+    /** Bấm "Nghe" trên thông báo cuộc gọi đến. */
+    private fun answerIfRequested(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_ANSWER_NOW, false) != true) return
+        intent.removeExtra(EXTRA_ANSWER_NOW)
+        val ringing = CallSessionBus.allCalls.firstOrNull { CallSessionBus.getStateOf(it) == Call.STATE_RINGING }
+        if (ringing != null) CallSessionBus.answerCall(ringing)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        CallSessionBus.updateInCallUiVisible(this, true)
+        CallSessionBus.hideFloatingCapsule()
+        CallSessionBus.hideHeadsUpBanner()
     }
 
     override fun onResume() {
         super.onResume()
-        CallSessionBus.updateInCallUiVisible(true)
-        CallSessionBus.hideFloatingCapsule()
+        refreshTiles()
         if (prefs.gyroParallaxEnabled) {
             val acc = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
             if (acc != null) {
@@ -228,15 +259,13 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
     override fun onStop() {
         super.onStop()
-        CallSessionBus.updateInCallUiVisible(false)
+        CallSessionBus.updateInCallUiVisible(this, false)
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val screenIsOn = pm?.isInteractive != false
         val call = CallSessionBus.activeCall
         // Main được onResume trước khi màn hình gọi onStop, nên phải kiểm tra cờ này.
         if (call != null && screenIsOn && prefs.floatingMiniCapsuleEnabled && !CallSessionBus.isMainUiVisible) {
-            @Suppress("DEPRECATION")
-            val st = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) call.details.state else call.state
-            if (st != Call.STATE_DISCONNECTED) {
+            if (CallSessionBus.hasLiveCall()) {
                 val label = tvCallerTitle.text?.toString().orEmpty().ifBlank { "Đang gọi" }
                 CallSessionBus.showFloatingCapsule(label)
             }
@@ -244,7 +273,8 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     }
 
     override fun onDestroy() {
-        CallSessionBus.updateInCallUiVisible(false)
+        CallSessionBus.updateInCallUiVisible(this, false)
+        timerHandler.removeCallbacks(finishAfterEnd)
         timerHandler.removeCallbacks(timerRunnable)
         timerHandler.removeCallbacks(driveAutoAnswerRunnable)
         if (::vipFlash.isInitialized) vipFlash.stop()
@@ -256,28 +286,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         gestureEngine.stop()
         CallSessionBus.removeListener(this)
         restoreRingVolumeIfReduced()
-        releaseProximityWakeLock()
         super.onDestroy()
-    }
-
-    private fun acquireProximityWakeLock() {
-        try {
-            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-            if (pm != null && pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
-                proximityWakeLock = pm.newWakeLock(
-                    PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
-                    "ColorOS17Dialer:ProximityLock"
-                ).apply { acquire(60 * 60 * 1000L) }
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun releaseProximityWakeLock() {
-        try {
-            if (proximityWakeLock?.isHeld == true) proximityWakeLock?.release()
-        } catch (_: Throwable) {
-        }
     }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
@@ -363,6 +372,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         )
 
         val btnMinimize = FrameLayout(this).apply {
+            contentDescription = "Thu nhỏ cuộc gọi"
             layoutParams = FrameLayout.LayoutParams(dp(34f), dp(34f), Gravity.END or Gravity.CENTER_VERTICAL)
             background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 17f, isCapsuleDock = true)
             addView(
@@ -374,7 +384,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 if (!Settings.canDrawOverlays(this@InCallActivity)) {
                     Toast.makeText(
                         this@InCallActivity,
-                        "Cấp quyền 'Hiển thị trên màn hình khóa' trong tab Khiên để dùng Viên thuốc nổi.",
+                        "Hãy cho phép 'Hiển thị trên ứng dụng khác' trong Cài đặt để dùng viên thuốc nổi.",
                         Toast.LENGTH_LONG
                     ).show()
                 } else {
@@ -419,6 +429,8 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             setTextColor(palette.textPrimary)
             gravity = Gravity.CENTER
             text = "Đang kết nối..."
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -623,13 +635,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             })
             setOnClickListener {
                 vibrateOnce(30L)
-                val norm = currentAssessment?.normalizedNumber ?: ""
-                if (norm.isNotEmpty()) {
-                    prefs.saveUserTag(norm, "Chặn nhanh khi gọi đến", CallerTrustLevel.SCAM_BLOCKED)
-                    if (prefs.autoSyncSystemBlocked) {
-                        com.example.coloros17dialer.core.data.SystemBlockedNumberSync.pushNumberToSystem(this@InCallActivity, norm)
-                    }
-                }
+                repo.blockNumber(rawNumber, "Chặn nhanh khi gọi đến")
                 CallSessionBus.declineOrDisconnect()
             }
         }
@@ -665,9 +671,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             })
             setOnClickListener {
                 vibrateOnce(20L)
-                val norm = currentAssessment?.normalizedNumber ?: ""
-                if (norm.isNotEmpty()) {
-                    prefs.addVipNumber(norm)
+                if (!currentAssessment?.normalizedNumber.isNullOrEmpty()) {
+                    repo.trustNumber(rawNumber)
+                    currentAssessment = null
                     Toast.makeText(this@InCallActivity, "Đã thêm vào danh sách tin cậy", Toast.LENGTH_SHORT).show()
                     visibility = View.GONE
                 }
@@ -729,17 +735,19 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
         val gridSpec = listOf(
             listOf(
-                R.drawable.ic_call_speaker to "Loa ngoài",
-                R.drawable.ic_call_mic_off to "Tắt mic",
-                R.drawable.ic_nav_keypad to "Bàn phím"
+                R.drawable.ic_call_speaker to TILE_SPEAKER,
+                R.drawable.ic_call_mic_off to TILE_MUTE,
+                R.drawable.ic_nav_keypad to TILE_KEYPAD,
+                R.drawable.ic_record_dot to TILE_RECORD
             ),
             listOf(
-                R.drawable.ic_call_note to "Ghi chú",
-                R.drawable.ic_call_volume to "Âm lượng",
-                R.drawable.ic_call_hold to "Giữ máy"
+                R.drawable.ic_call_note to TILE_NOTE,
+                R.drawable.ic_call_volume to TILE_VOLUME,
+                R.drawable.ic_call_hold to TILE_HOLD,
+                R.drawable.ic_call_add to TILE_ADD
             )
         )
-        val tileViews = mutableMapOf<String, LinearLayout>()
+        tileViews.clear()
 
         gridSpec.forEach { rowItems ->
             val r = LinearLayout(this).apply {
@@ -754,14 +762,15 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                        if (idx < 2) marginEnd = dp(11f)
+                        if (idx < rowItems.lastIndex) marginEnd = dp(9f)
                     }
                     background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
+                    contentDescription = label
                     setOnClickListener {
                         vibrateOnce(14L)
-                        handleActiveTileClick(label, tileViews)
+                        handleActiveTileClick(label)
                     }
-                    if (label == "Loa ngoài") {
+                    if (label == TILE_SPEAKER) {
                         contentDescription = "Loa ngoài. Nhấn giữ để bật hoặc tắt tự động mở loa khi đặt máy xuống"
                         setOnLongClickListener {
                             vibrateOnce(20L)
@@ -780,10 +789,11 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 tile.addView(vecIcon(iconRes, 24f, palette.textPrimary))
                 tile.addView(TextView(this).apply {
                     text = label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     setTextColor(palette.textSecondary)
                     gravity = Gravity.CENTER
+                    maxLines = 1
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
@@ -862,7 +872,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         secCol.addView(secondaryCallTitleTv)
         secCol.addView(secondaryCallStateTv)
 
-        val btnSwapSec = TextView(this).apply {
+        btnSwapSecondary = TextView(this).apply {
             text = "Chuyển"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -891,6 +901,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             }
         }
         val btnEndSec = FrameLayout(this).apply {
+            contentDescription = "Kết thúc cuộc gọi thứ hai"
             layoutParams = LinearLayout.LayoutParams(dp(30f), dp(30f))
             background = UnifiedGlassTokens.luminousActionButton(palette.accentCoral, palette.accentCoralDeep, d, radiusDp = 15f)
             addView(vecIcon(R.drawable.ic_phone_end, 14f, Color.WHITE), FrameLayout.LayoutParams(dp(14f), dp(14f), Gravity.CENTER))
@@ -900,7 +911,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             }
         }
         secondaryCallBanner.addView(secCol)
-        secondaryCallBanner.addView(btnSwapSec)
+        secondaryCallBanner.addView(btnSwapSecondary)
         secondaryCallBanner.addView(btnMergeSecondary)
         secondaryCallBanner.addView(btnEndSec)
 
@@ -1062,44 +1073,80 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         }
     }
 
-    private fun handleActiveTileClick(label: String, tiles: Map<String, LinearLayout>) {
-        val d = resources.displayMetrics.density
-        fun setTileActive(name: String, active: Boolean) {
-            tiles[name]?.background = UnifiedGlassTokens.glassCard(
-                palette, d, radiusDp = 18f,
-                tintColor = if (active) palette.accentEmerald else null,
-                tintStrength = 0.26f
-            )
+    private fun setTile(name: String, active: Boolean, caption: String, accent: Int = palette.accentEmerald) {
+        val tile = tileViews[name] ?: return
+        val captionTv = tile.getChildAt(1) as? TextView
+        val key = "$active|$accent"
+        if (captionTv?.text?.toString() != caption) captionTv?.text = caption
+        if (tile.tag == key) return
+        tile.tag = key
+        tile.background = UnifiedGlassTokens.glassCard(
+            palette, resources.displayMetrics.density, radiusDp = 18f,
+            tintColor = if (active) accent else null,
+            tintStrength = 0.26f
+        )
+        tile.isSelected = active
+    }
+
+    /** Vẽ lại các ô theo trạng thái thật của hệ thống, không dựa vào lần bấm trước. */
+    private fun refreshTiles() {
+        if (tileViews.isEmpty()) return
+        val route = CallSessionBus.audioRoute
+        val speakerCaption = when (route) {
+            CallAudioState.ROUTE_SPEAKER -> "Loa đang bật"
+            CallAudioState.ROUTE_BLUETOOTH -> "Bluetooth"
+            CallAudioState.ROUTE_WIRED_HEADSET -> "Tai nghe"
+            else -> TILE_SPEAKER
         }
-        fun setTileCaption(name: String, caption: String) {
-            (tiles[name]?.getChildAt(1) as? TextView)?.text = caption
+        val onSpeaker = route == CallAudioState.ROUTE_SPEAKER || route == CallAudioState.ROUTE_BLUETOOTH
+        setTile(TILE_SPEAKER, onSpeaker, speakerCaption)
+        val muted = CallSessionBus.isMuted
+        setTile(TILE_MUTE, muted, if (muted) "Mic đang tắt" else TILE_MUTE)
+        val held = CallSessionBus.getStateOf(CallSessionBus.activeCall) == Call.STATE_HOLDING
+        setTile(TILE_HOLD, held, if (held) "Đang giữ" else TILE_HOLD)
+        updateRecordTile()
+    }
+
+    private fun updateRecordTile() {
+        val recording = CallRecorder.isRecording
+        val since = CallRecorder.recordingSinceMs
+        val caption = when {
+            !recording -> TILE_RECORD
+            since == 0L -> "Đang bật…"
+            else -> "● " + formatCallDuration(System.currentTimeMillis() - since)
         }
+        setTile(TILE_RECORD, recording, caption, palette.accentCoral)
+    }
+
+    private fun handleActiveTileClick(label: String) {
         when (label) {
-            "Loa ngoài" -> {
-                isSpeaker = !isSpeaker
-                CallSessionBus.setSpeakerphone(this, isSpeaker)
-                setTileActive("Loa ngoài", isSpeaker)
-                setTileCaption("Loa ngoài", if (isSpeaker) "Loa đang bật" else "Loa ngoài")
+            TILE_SPEAKER -> {
+                if (CallSessionBus.isBluetoothAvailable) {
+                    showAudioRouteSheet()
+                } else {
+                    CallSessionBus.setSpeakerphone(!CallSessionBus.isSpeakerOn)
+                }
             }
-            "Tắt mic" -> {
-                isMuted = !isMuted
-                CallSessionBus.toggleMute(this, isMuted)
-                setTileActive("Tắt mic", isMuted)
-                setTileCaption("Tắt mic", if (isMuted) "Mic đang tắt" else "Tắt mic")
+            TILE_MUTE -> CallSessionBus.setMuted(!CallSessionBus.isMuted)
+            TILE_HOLD -> {
+                val held = CallSessionBus.getStateOf(CallSessionBus.activeCall) == Call.STATE_HOLDING
+                if (!CallSessionBus.toggleHold(!held)) {
+                    Toast.makeText(this, "Nhà mạng không cho giữ máy lúc này", Toast.LENGTH_SHORT).show()
+                }
             }
-            "Giữ máy" -> {
-                isOnHold = !isOnHold
-                CallSessionBus.toggleHold(isOnHold)
-                setTileActive("Giữ máy", isOnHold)
-                setTileCaption("Giữ máy", if (isOnHold) "Đang giữ máy" else "Giữ máy")
-            }
-            "Âm lượng" -> {
+            TILE_VOLUME -> {
                 val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 if (am != null) LiquidGlassBottomSheet.showCallVolume(this, palette, am)
             }
-            "Bàn phím" -> toggleDtmfSmooth(!isDtmfOpen)
-            "Ghi chú" -> {
-                val norm = currentAssessment?.normalizedNumber ?: return
+            TILE_KEYPAD -> toggleDtmfSmooth(!isDtmfOpen)
+            TILE_RECORD -> toggleRecording()
+            TILE_ADD -> openAddCall()
+            TILE_NOTE -> {
+                val norm = currentAssessment?.normalizedNumber.orEmpty()
+                if (norm.isEmpty()) {
+                    Toast.makeText(this, "Không có số để lưu ghi chú", Toast.LENGTH_SHORT).show()
+                    return
+                }
                 LiquidGlassBottomSheet.showTextInput(
                     context = this,
                     palette = palette,
@@ -1116,34 +1163,241 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         }
     }
 
+    private fun showAudioRouteSheet() {
+        val current = CallSessionBus.audioRoute
+        fun row(route: Int, icon: Int, title: String) = LiquidGlassBottomSheet.ActionRow(
+            iconRes = icon,
+            title = if (route == current) "$title · đang dùng" else title,
+            accentColor = if (route == current) palette.accentEmerald else null
+        ) { CallSessionBus.setAudioRoute(route) }
+        LiquidGlassBottomSheet.showActions(
+            context = this,
+            palette = palette,
+            title = "Nghe bằng",
+            actions = listOf(
+                row(CallAudioState.ROUTE_BLUETOOTH, R.drawable.ic_headset_voice, "Thiết bị Bluetooth"),
+                row(CallAudioState.ROUTE_SPEAKER, R.drawable.ic_call_speaker, "Loa ngoài"),
+                row(CallAudioState.ROUTE_WIRED_OR_EARPIECE, R.drawable.ic_phone_outline, "Loa trong / tai nghe dây")
+            )
+        )
+    }
+
+    /** Mở bàn phím để gọi thêm người; hệ thống tự giữ máy cuộc hiện tại khi cuộc mới bắt đầu. */
+    private fun openAddCall() {
+        if (CallSessionBus.getSecondaryCall() != null) {
+            Toast.makeText(this, "Đang có hai cuộc gọi. Hãy gộp hoặc kết thúc một cuộc trước.", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            startActivity(
+                Intent(this, MainDialerActivity::class.java)
+                    .setAction(MainDialerActivity.ACTION_OPEN_KEYPAD)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+        } catch (_: Throwable) {
+        }
+    }
+
+    // ---- ghi âm -----------------------------------------------------------------------------
+
+    private fun toggleRecording() {
+        if (CallRecorder.isRecording) {
+            CallRecorder.stop()
+            return
+        }
+        if (CallSessionBus.getStateOf(CallSessionBus.activeCall) != Call.STATE_ACTIVE) {
+            Toast.makeText(this, "Chỉ ghi âm được khi hai bên đang nói chuyện", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (prefs.recordConsentShown) {
+            startRecordingOrSetup()
+        } else {
+            RecordingUi.showConsent(this, palette) {
+                prefs.recordConsentShown = true
+                startRecordingOrSetup()
+            }
+        }
+    }
+
+    private fun startRecordingOrSetup() {
+        if (CallRecorder.readiness(this) == CallRecorder.Readiness.NEEDS_SETUP) {
+            RecordingUi.showSetup(this, palette)
+            return
+        }
+        CallSessionBus.inCallService?.let { CallRecorder.startManually(it) }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // Còn thiếu bước khác thì tấm hướng dẫn vẫn đang mở, không mở chồng thêm.
+        if (requestCode == RecordingUi.REQUEST_MIC &&
+            CallRecorder.readiness(this) != CallRecorder.Readiness.NEEDS_SETUP
+        ) {
+            startRecordingOrSetup()
+        }
+    }
+
+    override fun onRecordingChanged() {
+        runOnUiThread { updateRecordTile() }
+    }
+
+    override fun onAudioStateChanged() {
+        runOnUiThread { refreshTiles() }
+    }
+
+    override fun onPostDialWait(call: Call, remaining: String) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            LiquidGlassBottomSheet.showActions(
+                context = this,
+                palette = palette,
+                title = "Gửi tiếp các số này?",
+                subtitle = remaining,
+                actions = listOf(
+                    LiquidGlassBottomSheet.ActionRow(R.drawable.ic_nav_keypad, "Gửi", palette.accentEmerald) {
+                        call.postDialContinue(true)
+                    },
+                    LiquidGlassBottomSheet.ActionRow(R.drawable.ic_backspace, "Không gửi") {
+                        call.postDialContinue(false)
+                    }
+                )
+            )
+        }
+    }
+
+    // ---- chọn SIM và cuộc gọi nhóm ----------------------------------------------------------
+
+    /** Hệ thống chưa biết gọi bằng SIM nào: hỏi người dùng, nếu không cuộc gọi sẽ đứng yên. */
+    private fun showSimPicker(call: Call) {
+        if (simPickerShownFor === call) return
+        simPickerShownFor = call
+        val accounts = repo.getSimPhoneAccounts()
+        if (accounts.isEmpty()) {
+            call.disconnect()
+            Toast.makeText(this, "Không tìm thấy SIM để gọi", Toast.LENGTH_LONG).show()
+            return
+        }
+        LiquidGlassBottomSheet.showActions(
+            context = this,
+            palette = palette,
+            title = "Gọi bằng SIM nào?",
+            subtitle = currentAssessment?.displayNumber,
+            actions = accounts.mapIndexed { index, handle ->
+                LiquidGlassBottomSheet.ActionRow(
+                    iconRes = R.drawable.ic_sim_card,
+                    title = "SIM ${index + 1}",
+                    accentColor = if (index == 0) palette.accentEmerald else palette.accentCobalt
+                ) { call.phoneAccountSelected(handle, false) }
+            }
+        )
+    }
+
+    private fun nameOf(call: Call): String {
+        val raw = DialCodes.withoutPostDial(call.details?.handle?.schemeSpecificPart.orEmpty())
+        if (raw.isBlank()) return "Số ẩn"
+        return secondaryNames.getOrPut(raw) {
+            repo.findContactNameByNumber(raw) ?: VietnamesePhoneClassifier.formatDisplayNumber(raw)
+        }
+    }
+
+    private fun showConferenceMembers() {
+        val conference = CallSessionBus.activeCall ?: return
+        val members = conference.children
+        if (members.isEmpty()) return
+        val actions = members.flatMap { member ->
+            val name = nameOf(member)
+            val rows = ArrayList<LiquidGlassBottomSheet.ActionRow>()
+            if (member.details?.can(Call.Details.CAPABILITY_SEPARATE_FROM_CONFERENCE) == true) {
+                rows.add(
+                    LiquidGlassBottomSheet.ActionRow(R.drawable.ic_swap_calls, "Nói riêng với $name", palette.accentCobalt) {
+                        member.splitFromConference()
+                    }
+                )
+            }
+            if (member.details?.can(Call.Details.CAPABILITY_DISCONNECT_FROM_CONFERENCE) != false) {
+                rows.add(
+                    LiquidGlassBottomSheet.ActionRow(R.drawable.ic_phone_end, "Ngắt $name", palette.accentCoral) {
+                        member.disconnect()
+                    }
+                )
+            }
+            rows
+        }
+        LiquidGlassBottomSheet.showActions(this, palette, "Cuộc gọi nhóm (${members.size})", null, actions)
+    }
+
+    // ---- kết thúc ---------------------------------------------------------------------------
+
+    /** Báo ngắn lý do rồi mới đóng, để người dùng biết máy bận, không liên lạc được hay đã nói bao lâu. */
+    private fun showEndedThenFinish() {
+        waveLeft.stopAnimating()
+        waveRight.stopAnimating()
+        medallionView.stopPulse()
+        liveRibbonWave.stopAnimating()
+        timerHandler.removeCallbacks(driveAutoAnswerRunnable)
+        timerHandler.removeCallbacks(timerRunnable)
+        vipFlash.stop()
+        gestureEngine.stop()
+        gestureMode = ""
+        if (endingShown) return
+        endingShown = true
+        if (lastUiMode == 0) {
+            finish()
+            return
+        }
+        topCapsuleTv.text = CallSessionBus.lastEndSummary ?: "Đã kết thúc"
+        topCapsuleIcon.visibility = View.GONE
+        waveLeft.visibility = View.GONE
+        waveRight.visibility = View.GONE
+        liveRibbonWave.visibility = View.INVISIBLE
+        listOf(activeControlsHost, incomingControlsHost).forEach { it.alpha = 0.35f }
+        timerHandler.postDelayed(finishAfterEnd, END_NOTICE_MS)
+    }
+
+    private fun cancelEnding() {
+        if (!endingShown) return
+        endingShown = false
+        timerHandler.removeCallbacks(finishAfterEnd)
+        listOf(activeControlsHost, incomingControlsHost).forEach { it.alpha = 1f }
+        medallionView.startPulse()
+        // Cuộc gọi mới bắt đầu sạch: bàn phím đóng, số đã bấm và quyền xem tên của cuộc cũ được bỏ.
+        lastUiMode = 0
+        privacyRevealedForCall = false
+        dtmfHistory.clear()
+        dtmfTypedTv.text = "Bàn phím tổng đài"
+        isDtmfOpen = false
+        inlineDtmfContainer.visibility = View.GONE
+        activeGridContainer.visibility = View.VISIBLE
+    }
+
     override fun onCallUpdated(call: Call?, state: Int) {
         runOnUiThread {
             if (call == null || state == Call.STATE_DISCONNECTED) {
-                waveLeft.stopAnimating()
-                waveRight.stopAnimating()
-                medallionView.stopPulse()
-                liveRibbonWave.stopAnimating()
-                timerHandler.removeCallbacks(driveAutoAnswerRunnable)
-                vipFlash.stop()
-                gestureEngine.stop()
-                finish()
+                showEndedThenFinish()
                 return@runOnUiThread
             }
-            rawNumber = call.details?.handle?.schemeSpecificPart ?: ""
-            val assessment = CallSessionBus.lastScreenedAssessment?.takeIf {
-                it.normalizedNumber.isNotEmpty() && rawNumber.contains(it.normalizedNumber.takeLast(6))
-            } ?: repo.evaluateNumber(rawNumber)
+            cancelEnding()
+            val newNumber = DialCodes.withoutPostDial(call.details?.handle?.schemeSpecificPart ?: "")
+            val numberChanged = newNumber != rawNumber
+            rawNumber = newNumber
+            val assessment = currentAssessment?.takeIf { !numberChanged }
+                ?: CallSessionBus.screenedAssessmentFor(rawNumber)
+                ?: repo.evaluateNumber(rawNumber)
             currentAssessment = assessment
+            if (state == Call.STATE_SELECT_PHONE_ACCOUNT) showSimPicker(call)
 
             // Refresh Secondary / Call Waiting Banner when 2+ calls are active
             val secCall = CallSessionBus.getSecondaryCall()
             if (secCall != null) {
-                val secRaw = secCall.details?.handle?.schemeSpecificPart ?: ""
-                val secName = repo.findContactNameByNumber(secRaw) ?: secRaw.ifBlank { "Cuộc gọi nhánh 2" }
                 val secSt = CallSessionBus.getStateOf(secCall)
-                secondaryCallTitleTv.text = secName
+                secondaryCallTitleTv.text = if (CallSessionBus.isConference(secCall)) {
+                    "Cuộc gọi nhóm (${secCall.children.size})"
+                } else {
+                    nameOf(secCall)
+                }
+                btnSwapSecondary.text = if (secSt == Call.STATE_RINGING) "Nghe" else "Chuyển"
                 secondaryCallStateTv.text = when (secSt) {
-                    Call.STATE_RINGING -> "Cuộc gọi chờ đang đổ chuông"
+                    Call.STATE_RINGING -> "Đang gọi đến · nghe sẽ giữ máy cuộc hiện tại"
                     Call.STATE_HOLDING -> "Đang giữ máy"
                     else -> "Đang hoạt động"
                 }
@@ -1166,10 +1420,11 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             } else if (assessment.normalizedNumber.isNotEmpty() && assessment.normalizedNumber != lastLoadedContextNorm) {
                 lastLoadedContextNorm = assessment.normalizedNumber
                 val targetNum = rawNumber
+                preCallContextBox.visibility = View.GONE
                 bgContextExecutor.execute {
                     val summary = repo.buildPreCallContextSummary(targetNum)
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed && !maskPrivateIdentity && !summary.isNullOrBlank()) {
+                        if (!isFinishing && !isDestroyed && targetNum == rawNumber && !summary.isNullOrBlank()) {
                             preCallContextTv.text = summary
                             preCallContextBox.visibility = View.VISIBLE
                         }
@@ -1210,16 +1465,19 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             }
 
             // Title, Subtitle & Trust Badge Pill
+            tvCallerTitle.text = assessment.titleText
             if (assessment.trustLevel == CallerTrustLevel.CONTACT) {
-                tvCallerTitle.text = assessment.categoryLabel
-                tvCallerSubtitle.text = "${assessment.displayNumber} · ${assessment.carrierName} · Danh bạ"
+                tvCallerSubtitle.text = if (assessment.contactName != null) {
+                    "${assessment.displayNumber} · ${assessment.carrierName} · Danh bạ"
+                } else {
+                    "${assessment.categoryLabel} · ${assessment.carrierName}"
+                }
                 titleBadgeIcon.visibility = View.VISIBLE
                 titleBadgeIcon.setImageResource(R.drawable.ic_verified_seal)
                 titleBadgeIcon.setColorFilter(accent)
                 trustPillTv.text = "ĐÃ XÁC MINH · DANH BẠ"
                 trustPillIcon.setImageResource(R.drawable.ic_status_verified)
             } else if (assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY) {
-                tvCallerTitle.text = assessment.categoryLabel.removePrefix("Đã xác minh · ")
                 tvCallerSubtitle.text = "${assessment.displayNumber} · ${assessment.carrierName} · Đã xác minh"
                 titleBadgeIcon.visibility = View.VISIBLE
                 titleBadgeIcon.setImageResource(R.drawable.ic_verified_seal)
@@ -1227,7 +1485,6 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 trustPillTv.text = "ĐÃ XÁC MINH · AN TOÀN"
                 trustPillIcon.setImageResource(R.drawable.ic_status_verified)
             } else if (assessment.trustLevel == CallerTrustLevel.SUSPICIOUS_ANNOY) {
-                tvCallerTitle.text = assessment.displayNumber
                 tvCallerSubtitle.text = assessment.detailSubtitle
                 titleBadgeIcon.visibility = View.VISIBLE
                 titleBadgeIcon.setImageResource(R.drawable.ic_status_warning)
@@ -1235,7 +1492,6 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 trustPillTv.text = "NGHI NGỜ · RỦI RO ${assessment.riskScore}/100"
                 trustPillIcon.setImageResource(R.drawable.ic_status_warning)
             } else if (assessment.trustLevel == CallerTrustLevel.SCAM_BLOCKED) {
-                tvCallerTitle.text = assessment.displayNumber
                 tvCallerSubtitle.text = assessment.detailSubtitle
                 titleBadgeIcon.visibility = View.VISIBLE
                 titleBadgeIcon.setImageResource(R.drawable.ic_status_blocked)
@@ -1243,7 +1499,6 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 trustPillTv.text = "LỪA ĐẢO / SPAM · RỦI RO ${assessment.riskScore}/100"
                 trustPillIcon.setImageResource(R.drawable.ic_status_blocked)
             } else {
-                tvCallerTitle.text = assessment.displayNumber
                 tvCallerSubtitle.text = assessment.detailSubtitle
                 titleBadgeIcon.visibility = View.GONE
                 trustPillTv.text = "SỐ NGOÀI DANH BẠ"
@@ -1251,10 +1506,18 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             }
             trustPillTv.setTextColor(accent)
             trustPillIcon.setColorFilter(accent)
+            val conference = CallSessionBus.isConference(call)
+            if (conference) {
+                tvCallerTitle.text = "Cuộc gọi nhóm (${call.children.size})"
+                tvCallerSubtitle.text = "Chạm vào tên để tách hoặc ngắt từng người"
+                titleBadgeIcon.visibility = View.GONE
+            }
+            tvCallerTitle.setOnClickListener(if (conference) View.OnClickListener { showConferenceMembers() } else null)
+            tvCallerTitle.isClickable = conference
             // Đã có dấu tích cạnh tên và dòng phụ nên số an toàn không cần thêm viên nhãn lặp lại.
             maskCallerPhoto = false
-            updateCallerAvatar(assessment.normalizedNumber)
-            trustPillBox.visibility = if (assessment.trustLevel == CallerTrustLevel.CONTACT ||
+            updateCallerAvatar(if (conference) "" else assessment.normalizedNumber)
+            trustPillBox.visibility = if (conference || assessment.trustLevel == CallerTrustLevel.CONTACT ||
                 assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY) View.GONE else View.VISIBLE
             quickTrustBtn?.visibility = if (assessment.trustLevel == CallerTrustLevel.CONTACT ||
                 assessment.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
@@ -1264,6 +1527,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             if (maskPrivateIdentity) {
                 posterBgView.visibility = View.GONE
                 posterVeilView.visibility = View.GONE
+                lastLoadedPosterNorm = "" // mở khóa xong thì nạp lại ảnh nền
                 tvCallerTitle.text = "Cuộc gọi đến"
                 tvCallerSubtitle.text = "Chế độ Riêng tư Màn hình khóa"
                 titleBadgeIcon.visibility = View.GONE
@@ -1281,6 +1545,14 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             val targetMode = if (state == Call.STATE_RINGING) 1 else 2
             val modeChanged = (targetMode != lastUiMode)
             lastUiMode = targetMode
+
+            // Giữ sáng khi đổ chuông hoặc đang gọi đi; lúc nói chuyện thì để máy tự tắt màn hình.
+            if (state == Call.STATE_ACTIVE || state == Call.STATE_HOLDING) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            refreshTiles()
 
             if (targetMode == 1) {
                 volumeControlStream = AudioManager.STREAM_RING
@@ -1300,7 +1572,11 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 waveLeft.stopAnimating()
                 waveRight.stopAnimating()
 
-                topCapsuleTv.text = assessment.categoryLabel
+                topCapsuleTv.text = when {
+                    maskPrivateIdentity -> "Đã ẩn thông tin"
+                    assessment.contactName != null -> "Cuộc gọi đến"
+                    else -> assessment.categoryLabel
+                }
                 topCapsuleIcon.setColorFilter(accent)
                 topCapsuleBox.background = UnifiedGlassTokens.glassCard(
                     palette, d, radiusDp = 17f, tintColor = accent, tintStrength = 0.26f, isCapsuleDock = true
@@ -1310,11 +1586,13 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     assessment.trustLevel != CallerTrustLevel.SCAM_BLOCKED &&
                     assessment.trustLevel != CallerTrustLevel.SUSPICIOUS_ANNOY
 
-                sensorHintTv.visibility = View.VISIBLE
-                sensorHintTv.text = if (allowRaiseAnswer) {
-                    "Lật úp tắt tiếng  ·  Đưa lên tai bắt máy"
-                } else {
-                    "Lật úp tắt tiếng  ·  Cảnh báo số nghi vấn"
+                if (modeChanged || numberChanged) {
+                    val hints = listOfNotNull(
+                        "Lật úp tắt tiếng".takeIf { prefs.gestureFlipToSilence },
+                        "Đưa lên tai bắt máy".takeIf { allowRaiseAnswer }
+                    )
+                    sensorHintTv.text = hints.joinToString("  ·  ")
+                    sensorHintBox.visibility = if (hints.isEmpty()) View.GONE else View.VISIBLE
                 }
 
                 // Smart VIP LED Flash (ONLY for Contact / Verified calls in Silent/Vibrate mode)
@@ -1328,19 +1606,22 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 }
 
                 // Hands-Free Drive Mode: 4s auto-answer for Contacts when Bluetooth/Headset connected
-                timerHandler.removeCallbacks(driveAutoAnswerRunnable)
-                val btConnected = CallerVoiceAnnouncer.isHeadsetOrBluetoothConnected(this)
-                if (prefs.handsFreeDriveMode && btConnected &&
-                    assessment.trustLevel == CallerTrustLevel.CONTACT
-                ) {
-                    driveCountdownSec = 4
-                    driveBannerBox.visibility = View.VISIBLE
-                    timerHandler.post(driveAutoAnswerRunnable)
-                } else {
-                    driveBannerBox.visibility = View.GONE
+                // Chỉ bắt đầu đếm một lần cho mỗi cuộc gọi, không đếm lại mỗi khi có cập nhật.
+                if (modeChanged || numberChanged) {
+                    timerHandler.removeCallbacks(driveAutoAnswerRunnable)
+                    val btConnected = CallerVoiceAnnouncer.isHeadsetOrBluetoothConnected(this)
+                    if (prefs.handsFreeDriveMode && btConnected &&
+                        assessment.trustLevel == CallerTrustLevel.CONTACT
+                    ) {
+                        driveCountdownSec = 4
+                        driveBannerBox.visibility = View.VISIBLE
+                        timerHandler.post(driveAutoAnswerRunnable)
+                    } else {
+                        driveBannerBox.visibility = View.GONE
+                    }
                 }
 
-                gestureEngine.startForIncomingCall(
+                startGesturesOnce("ring:$rawNumber:$allowRaiseAnswer") { gestureEngine.startForIncomingCall(
                     SmartCallGestureEngine.Config(
                         flipToSilence = prefs.gestureFlipToSilence,
                         raiseToAnswer = allowRaiseAnswer,
@@ -1349,7 +1630,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                         shakeToDecline = prefs.gestureShakeToDecline,
                         pocketGuard = prefs.gesturePocketGuard
                     )
-                )
+                ) }
             } else {
                 volumeControlStream = AudioManager.STREAM_VOICE_CALL
                 restoreRingVolumeIfReduced()
@@ -1389,21 +1670,36 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                         Call.STATE_DIALING -> "Đang gọi đi..."
                         Call.STATE_CONNECTING -> "Đang kết nối..."
                         Call.STATE_HOLDING -> "Đang giữ máy"
-                        else -> "HD Voice"
+                        Call.STATE_SELECT_PHONE_ACCOUNT -> "Chọn SIM để gọi"
+                        Call.STATE_DISCONNECTING -> "Đang kết thúc..."
+                        else -> "Đang kết nối..."
                     }
                 }
 
-                sensorHintTv.visibility = View.GONE
+                sensorHintBox.visibility = View.GONE
 
-                gestureEngine.startForActiveCall(
-                    SmartCallGestureEngine.Config(smartSpeakerFlat = prefs.gestureSmartSpeakerFlat)
-                )
+                // Loa thông minh chỉ có nghĩa khi đã có người nghe máy.
+                if (state == Call.STATE_ACTIVE && prefs.gestureSmartSpeakerFlat) {
+                    startGesturesOnce("active:$rawNumber") {
+                        gestureEngine.startForActiveCall(SmartCallGestureEngine.Config(smartSpeakerFlat = true))
+                    }
+                } else {
+                    gestureEngine.stop()
+                    gestureMode = ""
+                }
             }
         }
     }
 
+    /** Cảm biến chỉ khởi động lại khi đổi chế độ; khởi động lại liên tục làm cử chỉ không nhận. */
+    private inline fun startGesturesOnce(mode: String, start: () -> Unit) {
+        if (gestureMode == mode) return
+        gestureMode = mode
+        start()
+    }
+
     override fun onCallEnded(rawNumber: String, durationMs: Long, wasIncoming: Boolean) {
-        runOnUiThread { finish() }
+        runOnUiThread { if (CallSessionBus.activeCall == null) showEndedThenFinish() }
     }
 
     @SuppressLint("MissingPermission")
@@ -1453,8 +1749,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
     override fun onSmartSpeakerChanged(enableSpeaker: Boolean) {
         runOnUiThread {
-            isSpeaker = enableSpeaker
-            CallSessionBus.setSpeakerphone(this, enableSpeaker)
+            // Đang dùng tai nghe thì không giật tiếng sang loa.
+            if (CallSessionBus.isHeadsetAvailable || CallSessionBus.isSpeakerOn == enableSpeaker) return@runOnUiThread
+            CallSessionBus.setSpeakerphone(enableSpeaker)
         }
     }
 
@@ -1462,25 +1759,19 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         runOnUiThread {
             vibrateOnce(30L)
             if (prefs.shakeDeclineAutoSms && rawNumber.isNotEmpty()) {
-                try {
-                    @Suppress("DEPRECATION")
-                    SmsManager.getDefault().sendTextMessage(
-                        rawNumber, null,
-                        "Tôi đang bận, sẽ gọi lại cho bạn sau nhé.", null, null
-                    )
-                } catch (_: Throwable) {
-                }
+                CallSessionBus.rejectWithSmsMessage("Tôi đang bận, sẽ gọi lại cho bạn sau nhé.")
+            } else {
+                CallSessionBus.declineOrDisconnect()
             }
-            CallSessionBus.declineOrDisconnect()
         }
     }
 
     override fun onPocketStateChanged(inPocket: Boolean) {
-        sliderView.isLockedInPocket = inPocket
         runOnUiThread {
+            sliderView.isLockedInPocket = inPocket
             if (inPocket) {
                 sensorHintTv.text = "Đang trong túi quần · Khóa chạm nhầm"
-                sensorHintTv.visibility = View.VISIBLE
+                sensorHintBox.visibility = View.VISIBLE
             }
         }
     }
@@ -1530,9 +1821,14 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         return super.onKeyDown(keyCode, event)
     }
 
-    /** Chỉnh âm lượng cuộc gọi; nếu hệ thống không đổi thì tự đặt giá trị kế tiếp. */
+    /** Ảnh danh bạ của người gọi; không có ảnh thì hiện chữ cái đầu của tên. */
     private fun updateCallerAvatar(number: String) {
-        if (number.isEmpty() || number == photoLookupNumber) return
+        if (number.isEmpty()) {
+            photoLookupNumber = null
+            callerAvatar?.visibility = View.GONE
+            return
+        }
+        if (number == photoLookupNumber) return
         photoLookupNumber = number
         callerAvatar?.visibility = View.GONE
         Thread {
@@ -1575,12 +1871,17 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     avatarView.background = CircleBitmapDrawable(bitmap)
                 } else {
                     avatarView.text = contactName.trim().firstOrNull()?.uppercase() ?: "?"
+                    avatarView.background = UnifiedGlassTokens.glassCard(
+                        palette, resources.displayMetrics.density, radiusDp = 48f,
+                        tintColor = palette.accentEmerald, tintStrength = 0.7f
+                    )
                 }
                 avatarView.visibility = View.VISIBLE
             }
         }.start()
     }
 
+    /** Chỉnh âm lượng cuộc gọi; nếu hệ thống không đổi thì tự đặt giá trị kế tiếp. */
     private fun adjustCallVolume(am: AudioManager, direction: Int) {
         val stream = AudioManager.STREAM_VOICE_CALL
         val before = am.getStreamVolume(stream)
@@ -1648,13 +1949,21 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         vipFlash.stop()
         timerHandler.removeCallbacks(driveAutoAnswerRunnable)
         CallSessionBus.rejectWithSmsMessage(message)
-        if (rawNumber.isNotEmpty()) {
-            try {
-                @Suppress("DEPRECATION")
-                SmsManager.getDefault().sendTextMessage(rawNumber, null, message, null, null)
-            } catch (_: Throwable) {
-            }
-        }
-        Toast.makeText(this, "Đã từ chối & gửi tin nhắn nhanh", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Đã từ chối, máy đang gửi tin nhắn", Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        /** Mở màn hình và nghe máy luôn (nút "Nghe" trên thông báo). */
+        const val EXTRA_ANSWER_NOW = "answer_now"
+
+        private const val TILE_SPEAKER = "Loa ngoài"
+        private const val TILE_MUTE = "Tắt mic"
+        private const val TILE_KEYPAD = "Bàn phím"
+        private const val TILE_RECORD = "Ghi âm"
+        private const val TILE_NOTE = "Ghi chú"
+        private const val TILE_VOLUME = "Âm lượng"
+        private const val TILE_HOLD = "Giữ máy"
+        private const val TILE_ADD = "Gọi thêm"
+        private const val END_NOTICE_MS = 1_100L
     }
 }

@@ -13,6 +13,27 @@ import java.util.Calendar
 class SpamCallScreeningService : CallScreeningService() {
 
     override fun onScreenCall(callDetails: Call.Details) {
+        // Ứng dụng gọi mặc định cũng được hỏi về cuộc gọi đi; chỉ lọc cuộc gọi đến.
+        if (callDetails.callDirection == Call.Details.DIRECTION_OUTGOING) {
+            allow(callDetails)
+            return
+        }
+        try {
+            screenIncoming(callDetails)
+        } catch (_: Throwable) {
+            // Có lỗi thì cho cuộc gọi đi qua, không để người dùng mất cuộc gọi.
+            allow(callDetails)
+        }
+    }
+
+    private fun allow(callDetails: Call.Details) {
+        try {
+            respondToCall(callDetails, CallResponse.Builder().build())
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun screenIncoming(callDetails: Call.Details) {
         val rawNumber = callDetails.handle?.schemeSpecificPart
         val prefs = DialerPrefs(this)
         val repo = TelecomRepository(this)
@@ -25,7 +46,7 @@ class SpamCallScreeningService : CallScreeningService() {
         }
 
         val assessment = repo.evaluateNumber(rawNumber, isRepeatEmergency = isRepeat)
-        CallSessionBus.lastScreenedAssessment = assessment
+        CallSessionBus.rememberScreened(assessment)
 
         val riskDetails = SpamRiskScoringEngine.evaluate(
             SpamRiskScoringEngine.RiskInput(

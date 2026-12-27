@@ -12,6 +12,10 @@ import com.example.coloros17dialer.core.model.RecentCallItem
 import com.example.coloros17dialer.core.model.ShieldProfile
 import com.example.coloros17dialer.core.model.SwipeActionOption
 import com.example.coloros17dialer.core.spam.CommunitySpamDbManager
+import com.example.coloros17dialer.core.record.RecordingNames
+import com.example.coloros17dialer.core.record.RecordingStore
+import com.example.coloros17dialer.core.record.SilenceWatch
+import com.example.coloros17dialer.core.record.VoiceLeveler
 import com.example.coloros17dialer.core.reminder.CallBackReminderScheduler
 import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
 import com.example.coloros17dialer.core.spam.SpamRiskScoringEngine
@@ -24,6 +28,8 @@ import com.example.coloros17dialer.core.util.MultiMessengerLauncher
 import com.example.coloros17dialer.core.util.ContactMerger
 import com.example.coloros17dialer.core.util.ContactSection
 import com.example.coloros17dialer.core.util.DayLabel
+import com.example.coloros17dialer.core.util.DialCodes
+import com.example.coloros17dialer.core.util.formatCallDuration
 import com.example.coloros17dialer.core.util.ZaloLauncher
 import com.example.coloros17dialer.core.voice.CallerVoiceAnnouncer
 import org.junit.Assert.assertEquals
@@ -444,5 +450,110 @@ class ColorOS17DialerCoreTest {
         assertEquals("*#06#", VietnamesePhoneClassifier.formatDisplayNumber("*#06#"))
         assertEquals("*", VietnamesePhoneClassifier.formatDisplayNumber("*"))
         assertEquals("0912345678", VietnamesePhoneClassifier.normalizeNumber("+84 912 345 678"))
+    }
+
+    @Test
+    fun recognisesDialCodes() {
+        assertTrue(DialCodes.isHiddenAppsCode("#1590#"))
+        assertFalse(DialCodes.isHiddenAppsCode("#1590"))
+        assertFalse(DialCodes.isHiddenAppsCode("#002#"))
+        assertFalse(DialCodes.isHiddenAppsCode("*101#"))
+        assertTrue(DialCodes.isCompleteCarrierCode("*101#"))
+        assertTrue(DialCodes.isCompleteCarrierCode("*100*123456789012345#"))
+        assertFalse(DialCodes.isCompleteCarrierCode("#15"))
+        assertFalse(DialCodes.isCompleteCarrierCode("#"))
+        assertFalse(DialCodes.isCompleteCarrierCode("*#"))
+        assertEquals("4636", DialCodes.secretCode("*#*#4636#*#*"))
+        assertNull(DialCodes.secretCode("*#*#4636#*#"))
+        assertEquals("800", DialCodes.shortSecretCode("*#800#"))
+        assertNull(DialCodes.shortSecretCode("*#*#4636#*#*"))
+        assertEquals("19001234", DialCodes.withoutPostDial("19001234,5;9"))
+        assertEquals("*101#", DialCodes.withoutPostDial("*101#"))
+    }
+
+    @Test
+    fun recordingFileNameKeepsCallDetails() {
+        val name = RecordingNames.build(1766800000123L, incoming = true, twoWay = false, durationMs = 65_000L, number = "+84 912-345*#")
+        val r = RecordingNames.parse(java.io.File("/data/recordings/$name"))!!
+        assertEquals(1766800000123L, r.startedAtMs)
+        assertTrue(r.incoming)
+        assertFalse(r.twoWay)
+        assertEquals(65_000L, r.durationMs)
+        assertEquals("+84912345*#", r.number)
+        val hidden = RecordingNames.parse(java.io.File(RecordingNames.build(1L, false, true, 2_000L, "")))!!
+        assertEquals("", hidden.number)
+        assertTrue(hidden.twoWay)
+        assertFalse(hidden.incoming)
+        assertNull(RecordingNames.parse(java.io.File("tmp_1766800000123.part")))
+        assertNull(RecordingNames.parse(java.io.File("rec_1_x_t_2_090.m4a")))
+    }
+
+    @Test
+    fun cleansUpOnlyExpiredRecordings() {
+        val dir = java.io.File.createTempFile("rec", "dir").apply { delete(); mkdirs() }
+        val part = java.io.File(dir, "tmp_5.part").apply { writeText("x") }
+        val saved = RecordingStore.commit(part, 5L, true, true, 3_000L, "0912345678")!!
+        assertTrue(saved.file.exists())
+        assertFalse(part.exists())
+        assertEquals("0912345678", saved.number)
+        assertTrue(RecordingStore.delete(saved))
+        dir.delete()
+    }
+
+    @Test
+    fun levelerRaisesQuietVoiceWithoutClipping() {
+        val leveler = VoiceLeveler(maxGain = 8f)
+        var last = ShortArray(640)
+        repeat(200) {
+            last = ShortArray(640) { i -> if (i % 2 == 0) 1500 else -1500 }
+            leveler.process(last, last.size)
+        }
+        val raised = last.maxOf { it.toInt() }
+        assertTrue("raised=$raised", raised in 9_000..18_500)
+        // Tiếng to đột ngột ngay sau tiếng nhỏ vẫn không bị vỡ.
+        val loud = ShortArray(640) { i -> if (i % 2 == 0) 20_000 else -20_000 }
+        leveler.process(loud, loud.size)
+        assertTrue(loud.maxOf { it.toInt() } <= 30_001)
+        // Tiếng nền rất nhỏ không làm tăng mức nâng.
+        val fresh = VoiceLeveler(maxGain = 8f)
+        val hiss = ShortArray(640) { 60 }
+        repeat(100) { fresh.process(hiss, hiss.size) }
+        assertEquals(60, hiss[0].toInt())
+    }
+
+    @Test
+    fun silenceWatchDetectsBlockedCapture() {
+        val watch = SilenceWatch(sampleRate = 16_000)
+        repeat(125) { watch.add(ShortArray(640), 640) }
+        assertFalse(watch.heardAnything)
+        assertEquals(5_000L, watch.elapsedMs)
+        watch.add(ShortArray(640).also { it[639] = 3 }, 640)
+        assertTrue(watch.heardAnything)
+        watch.reset()
+        assertFalse(watch.heardAnything)
+        assertEquals(0L, watch.elapsedMs)
+    }
+
+    @Test
+    fun formatsCallDuration() {
+        assertEquals("00:00", formatCallDuration(-5L))
+        assertEquals("01:05", formatCallDuration(65_900L))
+        assertEquals("1:02:07", formatCallDuration(3_727_000L))
+    }
+
+    @Test
+    fun callScreenTitleNeverShowsALabelInsteadOfTheNumber() {
+        fun title(number: String, cfg: ConfigSnapshot) = VietnamesePhoneClassifier.classify(number, cfg).titleText
+        assertEquals("0912 345 678", title("0912345678", ConfigSnapshot(vipWhitelistNumbers = setOf("0912345678"))))
+        assertEquals(
+            "0912 345 678",
+            title("0912345678", ConfigSnapshot(userTagLabel = "Số an toàn", userTagTrust = CallerTrustLevel.CONTACT))
+        )
+        assertEquals("Mẹ", title("0912345678", ConfigSnapshot(isSavedContact = true, contactName = "Mẹ")))
+        assertEquals(
+            "Mẹ",
+            title("0912345678", ConfigSnapshot(isSavedContact = true, contactName = "Mẹ", blockedNumbers = setOf("0912345678")))
+        )
+        assertEquals("Số ẩn danh", title("", ConfigSnapshot()))
     }
 }

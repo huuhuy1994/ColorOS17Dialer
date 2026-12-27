@@ -19,7 +19,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.example.coloros17dialer.R
+import com.example.coloros17dialer.core.record.CallRecorder
 import com.example.coloros17dialer.core.storage.DialerPrefs
+import com.example.coloros17dialer.core.util.formatCallDuration
 import com.example.coloros17dialer.service.CallSessionBus
 import com.example.coloros17dialer.ui.InCallActivity
 import kotlin.math.abs
@@ -37,20 +39,23 @@ class FloatingCallCapsuleController(private val context: Context) {
     private var waveform: AudioWaveformView? = null
     private var tvLabel: TextView? = null
     private var callerDisplay: String = "Đang gọi"
-    private var isMutedState = false
+    private var muteIcon: ImageView? = null
+    private var muteTint: (Boolean) -> Int = { Color.WHITE }
 
     private val timerTick = object : Runnable {
         override fun run() {
             if (capsuleRoot == null) return
             val start = CallSessionBus.callConnectedAtMs
             val timeStr = if (start > 0L) {
-                val sec = ((System.currentTimeMillis() - start) / 1000L).coerceAtLeast(0L)
-                String.format("%02d:%02d", sec / 60L, sec % 60L)
+                formatCallDuration(System.currentTimeMillis() - start)
             } else {
                 "Đang gọi"
             }
             val shortName = if (callerDisplay.length > 14) callerDisplay.take(13) + "…" else callerDisplay
-            tvLabel?.text = "$shortName · $timeStr"
+            val recMark = if (CallRecorder.isRecording) "● " else ""
+            tvLabel?.text = "$recMark$shortName · $timeStr"
+            // Mic có thể được tắt từ màn hình gọi hoặc tai nghe, nên luôn đọc lại trạng thái thật.
+            muteIcon?.setColorFilter(muteTint(CallSessionBus.isMuted))
             mainHandler.postDelayed(this, 1000L)
         }
     }
@@ -128,10 +133,14 @@ class FloatingCallCapsuleController(private val context: Context) {
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
             addView(iv, FrameLayout.LayoutParams(dp(15f), dp(15f), Gravity.CENTER))
+            muteIcon = iv
+            muteTint = { muted -> if (muted) palette.accentAmber else palette.textSecondary }
+            iv.setColorFilter(muteTint(CallSessionBus.isMuted))
+            contentDescription = "Bật hoặc tắt mic"
             setOnClickListener {
-                isMutedState = !isMutedState
-                CallSessionBus.toggleMute(context, isMutedState)
-                iv.setColorFilter(if (isMutedState) palette.accentAmber else palette.textSecondary)
+                val next = !CallSessionBus.isMuted
+                CallSessionBus.setMuted(next)
+                iv.setColorFilter(muteTint(next))
             }
         }
 
@@ -222,6 +231,7 @@ class FloatingCallCapsuleController(private val context: Context) {
         mainHandler.removeCallbacks(timerTick)
         waveform?.stopAnimating()
         waveform = null
+        muteIcon = null
         val root = capsuleRoot ?: return
         capsuleRoot = null
         params = null
