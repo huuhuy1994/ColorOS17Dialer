@@ -1244,13 +1244,55 @@ class MainDialerActivity : AppCompatActivity() {
             }
             return true
         }
-        val secret = Regex("^\\*#\\*#(\\d+)#\\*#\\*$").find(code)?.groupValues?.get(1) ?: return false
-        return try {
-            val telephony = getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
-            telephony?.sendDialerSpecialCode(secret)
-            true
+        val secret = Regex("^\\*#\\*#(\\d+)#\\*#\\*$").find(code)?.groupValues?.get(1)
+        if (secret != null) return sendSecretCode(secret)
+        // Mã kiểu *#800# của hãng: chỉ gửi khi có ứng dụng đăng ký, nếu không vẫn là mã nhà mạng.
+        val short = Regex("^\\*#(\\d+)#$").find(code)?.groupValues?.get(1)
+        if (short != null && hasSecretCodeReceiver(short)) return sendSecretCode(short)
+        if (isHiddenAppsCode(code)) {
+            val handled = try {
+                val telecom = getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
+                telecom?.handleMmi(code) == true
+            } catch (_: Exception) {
+                false
+            }
+            if (handled) return true
+            // ColorOS chỉ xử lý mã này trong app Điện thoại gốc, nên mở app đó với mã đã điền.
+            openSystemDialer(code)
+        }
+        return false
+    }
+
+    private fun sendSecretCode(digits: String): Boolean = try {
+        val telephony = getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+        telephony?.sendDialerSpecialCode(digits)
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun hasSecretCodeReceiver(digits: String): Boolean {
+        val uri = android.net.Uri.parse("android_secret_code://$digits")
+        return listOf("android.telephony.action.SECRET_CODE", "android.provider.Telephony.SECRET_CODE").any {
+            packageManager.queryBroadcastReceivers(Intent(it, uri), 0).isNotEmpty()
+        }
+    }
+
+    /** Mã "#số#" do người dùng đặt cho "Ẩn ứng dụng" của ColorOS (không phải mã dịch vụ nhà mạng). */
+    private fun isHiddenAppsCode(code: String): Boolean {
+        val digits = Regex("^#(\\d{3,16})#$").find(code)?.groupValues?.get(1) ?: return false
+        val carrierServices = setOf("002", "004", "030", "330", "331", "332", "333", "351", "353")
+        return digits !in carrierServices
+    }
+
+    private fun openSystemDialer(code: String) {
+        try {
+            val telecom = getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
+            val systemDialer = telecom?.systemDialerPackage
+            if (systemDialer == null || systemDialer == packageName) return
+            startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", code, null)).setPackage(systemDialer))
         } catch (_: Exception) {
-            false
+            Toast.makeText(this, "Không mở được app Điện thoại gốc", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1856,8 +1898,16 @@ class MainDialerActivity : AppCompatActivity() {
                     if (isDialCode) {
                         matchIcon.setImageResource(R.drawable.ic_phone_outline)
                         matchIcon.setColorFilter(palette.accentAmber)
-                        matchText.text = "Mã nhà mạng · bấm Gọi để thực hiện"
-                        matchPill.setOnClickListener(null)
+                        if (isHiddenAppsCode(raw)) {
+                            matchText.text = "Mã ColorOS · chạm để mở bằng app Điện thoại gốc"
+                            matchPill.setOnClickListener {
+                                triggerHaptic()
+                                openSystemDialer(raw)
+                            }
+                        } else {
+                            matchText.text = "Mã nhà mạng · bấm Gọi để thực hiện"
+                            matchPill.setOnClickListener(null)
+                        }
                     } else if (verdict != null && (verdict.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
                             verdict.trustLevel == CallerTrustLevel.SUSPICIOUS_ANNOY ||
                             verdict.trustLevel == CallerTrustLevel.SCAM_BLOCKED)) {
