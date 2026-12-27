@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -24,7 +23,6 @@ import androidx.core.app.NotificationCompat
 import com.example.coloros17dialer.R
 import com.example.coloros17dialer.core.data.TelecomRepository
 import com.example.coloros17dialer.core.model.CallerTrustLevel
-import com.example.coloros17dialer.core.record.CallRecorder
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.core.util.DialCodes
@@ -110,7 +108,6 @@ class LiquidInCallService : InCallService() {
             it.cancel(RINGING_NOTIFICATION_ID)
         }
         CallerVoiceAnnouncer.stop()
-        for (c in infos.keys) CallRecorder.stopFor(c)
         releaseProximity()
         if (::floatingCapsule.isInitialized) floatingCapsule.hide()
         if (::headsUpBanner.isInitialized) headsUpBanner.hide()
@@ -131,7 +128,6 @@ class LiquidInCallService : InCallService() {
         val isIncoming = state == Call.STATE_RINGING
         infos[call] = CallInfo(rawNum, isIncoming)
         call.registerCallback(callCallback)
-        CallRecorder.onCallAdded(this)
         if (state == Call.STATE_ACTIVE) onCallConnected(call)
         publishState()
 
@@ -195,7 +191,6 @@ class LiquidInCallService : InCallService() {
             CallerVoiceAnnouncer.stop()
             hideFloatingCapsule()
             hideHeadsUpBanner()
-            CallRecorder.releaseIfIdle(this)
         }
     }
 
@@ -204,14 +199,6 @@ class LiquidInCallService : InCallService() {
         hideHeadsUpBanner()
         if (!CallSessionBus.markConnected(call)) return
         triggerCallConnectHaptic()
-    }
-
-    /** Cuộc gọi đang nói chuyện mà trình ghi âm được phép ghi; null nếu chưa ai nhấc máy. */
-    fun recordingTarget(): CallRecorder.Target? {
-        val call = CallSessionBus.activeCall ?: return null
-        if (CallSessionBus.getStateOf(call) != Call.STATE_ACTIVE) return null
-        val info = infos[call]
-        return CallRecorder.Target(call, info?.rawNumber.orEmpty(), info?.isIncoming == true)
     }
 
     private fun handleCallEnded(call: Call) {
@@ -227,7 +214,6 @@ class LiquidInCallService : InCallService() {
         val prefs = DialerPrefs(this)
 
         CallSessionBus.lastEndSummary = endSummary(info.isIncoming, wasConnected, duration, cause)
-        CallRecorder.stopFor(call)
         if (wasConnected) triggerCallDisconnectHaptic()
 
         if (info.isIncoming && !wasConnected && rawNum.isNotEmpty() && cause == DisconnectCause.MISSED) {
@@ -285,7 +271,6 @@ class LiquidInCallService : InCallService() {
     /** Chọn lại cuộc gọi chính rồi báo đúng trạng thái của chính cuộc đó cho giao diện. */
     private fun publishState() {
         val primary = CallSessionBus.recomputePrimary()
-        CallRecorder.onCallStatesChanged(this)
         updateProximity()
         CallSessionBus.notifyUpdated(primary, CallSessionBus.getStateOf(primary))
         refreshNotifications()
@@ -408,9 +393,7 @@ class LiquidInCallService : InCallService() {
         ensureOngoingChannel(nm)
         val primary = CallSessionBus.activeCall?.takeIf { it in live } ?: live.first()
         val connectedAt = CallSessionBus.connectedAtOf(primary)
-        val recording = CallRecorder.isRecording
         val text = when {
-            recording -> "Đang ghi âm · Chạm để quay lại cuộc gọi"
             connectedAt > 0L -> "Chạm để quay lại cuộc gọi"
             else -> "Đang kết nối… Chạm để quay lại"
         }
@@ -423,12 +406,6 @@ class LiquidInCallService : InCallService() {
             .setOnlyAlertOnce(true)
             .setContentIntent(openCallScreenPendingIntent())
             .addAction(R.drawable.ic_phone_end, "Kết thúc", actionPendingIntent(1, CallActionReceiver.ACTION_HANGUP))
-        if (recording) {
-            builder.addAction(
-                R.drawable.ic_call_mic_off, "Dừng ghi âm",
-                actionPendingIntent(4, CallActionReceiver.ACTION_STOP_RECORDING)
-            )
-        }
         if (connectedAt > 0L) {
             builder.setShowWhen(true).setWhen(connectedAt).setUsesChronometer(true)
         }
@@ -469,44 +446,6 @@ class LiquidInCallService : InCallService() {
         Intent(this, CallActionReceiver::class.java).setAction(action),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
-
-    // ---- dịch vụ nền trước để được dùng micro khi ghi âm ------------------------------------
-
-    /**
-     * Android chỉ cho ứng dụng dùng micro khi rời màn hình nếu có dịch vụ nền trước loại "microphone".
-     * Trả về false nếu hệ thống từ chối; khi đó vẫn ghi được trong lúc màn hình gọi đang mở.
-     */
-    fun enterRecordingForeground(): Boolean = try {
-        val nm = notificationManager()
-        if (nm != null) ensureOngoingChannel(nm)
-        val notification = NotificationCompat.Builder(this, ONGOING_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_record_dot)
-            .setContentTitle("Đang ghi âm cuộc gọi")
-            .setContentText("Chạm để quay lại cuộc gọi")
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(openCallScreenPendingIntent())
-            .addAction(
-                R.drawable.ic_call_mic_off, "Dừng ghi âm",
-                actionPendingIntent(4, CallActionReceiver.ACTION_STOP_RECORDING)
-            )
-            .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            startForeground(RECORDING_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else {
-            startForeground(RECORDING_NOTIFICATION_ID, notification)
-        }
-        true
-    } catch (_: Throwable) {
-        false
-    }
-
-    fun leaveRecordingForeground() {
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } catch (_: Throwable) {
-        }
-    }
 
     // ---- viên thuốc nổi và thẻ cuộc gọi đến -------------------------------------------------
 
@@ -595,7 +534,6 @@ class LiquidInCallService : InCallService() {
         const val ONGOING_NOTIFICATION_ID = 7101
         const val RINGING_CHANNEL_ID = "ringing_call"
         const val RINGING_NOTIFICATION_ID = 7102
-        const val RECORDING_NOTIFICATION_ID = 7103
         const val RINGING_FALLBACK_DELAY_MS = 1_200L
         const val RINGING_RECHECK_MS = 1_500L
         const val COALESCE_MS = 60L

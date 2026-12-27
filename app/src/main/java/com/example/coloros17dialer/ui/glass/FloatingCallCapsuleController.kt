@@ -19,7 +19,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.example.coloros17dialer.R
-import com.example.coloros17dialer.core.record.CallRecorder
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.core.util.formatCallDuration
 import com.example.coloros17dialer.service.CallSessionBus
@@ -52,8 +51,7 @@ class FloatingCallCapsuleController(private val context: Context) {
                 "Đang gọi"
             }
             val shortName = if (callerDisplay.length > 14) callerDisplay.take(13) + "…" else callerDisplay
-            val recMark = if (CallRecorder.isRecording) "● " else ""
-            tvLabel?.text = "$recMark$shortName · $timeStr"
+            tvLabel?.text = "$shortName · $timeStr"
             // Mic có thể được tắt từ màn hình gọi hoặc tai nghe, nên luôn đọc lại trạng thái thật.
             muteIcon?.setColorFilter(muteTint(CallSessionBus.isMuted))
             mainHandler.postDelayed(this, 1000L)

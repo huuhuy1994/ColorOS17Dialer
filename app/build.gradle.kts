@@ -6,6 +6,20 @@ plugins {
 val ciBuildNumber = (project.findProperty("ciBuildNumber") as? String)?.toIntOrNull() ?: 0
 val permanentKeystoreFile = file("coloros17-dialer-signing.jks")
 
+// Tệp của chức năng đã gỡ. Khi chép bản mới đè lên bản cũ, các tệp này có thể còn sót và làm hỏng build,
+// nên xóa trước khi biên dịch.
+listOf(
+    "src/main/java/com/example/coloros17dialer/core/record",
+    "src/main/java/com/example/coloros17dialer/service/CallRecordAccessibilityService.kt",
+    "src/main/java/com/example/coloros17dialer/ui/RecordingUi.kt",
+    "src/main/res/drawable/ic_pause.xml",
+    "src/main/res/drawable/ic_play.xml",
+    "src/main/res/drawable/ic_record_dot.xml",
+    "src/main/res/xml/backup_rules.xml",
+    "src/main/res/xml/data_extraction_rules.xml",
+    "src/main/res/xml/record_accessibility_service.xml"
+).forEach { path -> file(path).deleteRecursively() }
+
 android {
     namespace = "com.example.coloros17dialer"
     compileSdk = 35
@@ -69,9 +83,6 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
-    // Ghi âm hai chiều qua Shizuku (không bắt buộc cài; thiếu Shizuku app vẫn chạy bình thường).
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

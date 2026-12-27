@@ -73,9 +73,6 @@ import com.example.coloros17dialer.core.model.SwipeActionOption
 import com.example.coloros17dialer.core.spam.CommunitySpamDbManager
 import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
-import com.example.coloros17dialer.core.record.AutoRecordMode
-import com.example.coloros17dialer.core.record.CallRecorder
-import com.example.coloros17dialer.core.record.RecordingStore
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.service.MissedCallNotifier
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
@@ -260,7 +257,6 @@ class MainDialerActivity : AppCompatActivity() {
     private var permBadgeTv: TextView? = null
     private var recentFilterRefreshFn: (() -> Unit)? = null
     private var simPillRefreshFn: (() -> Unit)? = null
-    private var recordBadgeTv: TextView? = null
     private var lastSpamSyncTryMs = 0L
 
     /** Số SIM đang dùng, đọc lại mỗi khi mở app để không phải hỏi hệ thống ở từng phím bấm. */
@@ -291,7 +287,6 @@ class MainDialerActivity : AppCompatActivity() {
         registerDataObservers()
         refreshDataAsync()
         refreshPermissionCardIfShown()
-        refreshRecordBadge()
     }
 
     private val exportBackupLauncher = registerForActivityResult(
@@ -516,7 +511,6 @@ class MainDialerActivity : AppCompatActivity() {
         updateDynamicCapsuleStatus()
         refreshShieldStats()
         refreshPermissionCardIfShown()
-        refreshRecordBadge()
         refreshDataAsync()
         if (currentTab == 0) markMissedCallsSeen()
         AppShortcutPublisher.refreshDynamicShortcuts(this, prefs)
@@ -1355,21 +1349,7 @@ class MainDialerActivity : AppCompatActivity() {
         // Mã kiểu *#800# của hãng: chỉ gửi khi có ứng dụng đăng ký, nếu không vẫn là mã nhà mạng.
         val short = DialCodes.shortSecretCode(code)
         if (short != null && hasSecretCodeReceiver(short)) return sendSecretCode(short)
-        if (DialCodes.isHiddenAppsCode(code)) return openHiddenApps(code)
         return false
-    }
-
-    /**
-     * "Ẩn ứng dụng" của ColorOS chỉ mở khi phím # cuối cùng được bấm ngay trong app Điện thoại gốc;
-     * điền sẵn cả mã thì app gốc không phản ứng. Vì vậy chừa lại phím # cuối cho người dùng bấm.
-     */
-    private fun openHiddenApps(code: String): Boolean {
-        if (!openSystemDialer(code.dropLast(1))) {
-            Toast.makeText(this, "Không mở được app Điện thoại gốc", Toast.LENGTH_SHORT).show()
-            return false
-        }
-        Toast.makeText(this, "Bấm phím # để mở Ứng dụng ẩn", Toast.LENGTH_LONG).show()
-        return true
     }
 
     private fun sendSecretCode(digits: String): Boolean = try {
@@ -1385,21 +1365,6 @@ class MainDialerActivity : AppCompatActivity() {
         return listOf("android.telephony.action.SECRET_CODE", "android.provider.Telephony.SECRET_CODE").any {
             packageManager.queryBroadcastReceivers(Intent(it, uri), 0).isNotEmpty()
         }
-    }
-
-    private fun openSystemDialer(code: String): Boolean = try {
-        val telecom = getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
-        val systemDialer = telecom?.systemDialerPackage
-        if (systemDialer == null || systemDialer == packageName) {
-            false
-        } else {
-            startActivity(
-                Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", code, null)).setPackage(systemDialer)
-            )
-            true
-        }
-    } catch (_: Exception) {
-        false
     }
 
     /** Nút Gọi trên bàn phím dùng SIM mặc định; nhấn giữ để gọi bằng SIM còn lại. */
@@ -2026,19 +1991,10 @@ class MainDialerActivity : AppCompatActivity() {
                         matchIcon.setImageResource(R.drawable.ic_phone_outline)
                         matchIcon.setColorFilter(palette.accentAmber)
                         matchPill.setOnClickListener(null)
-                        when {
-                            DialCodes.isHiddenAppsCode(raw) -> {
-                                matchText.text = "Mã Ẩn ứng dụng · chạm để mở app Điện thoại gốc"
-                                matchPill.setOnClickListener {
-                                    triggerHaptic()
-                                    if (openHiddenApps(raw)) {
-                                        dialedDigits.clear()
-                                        refreshDialDisplay()
-                                    }
-                                }
-                            }
-                            DialCodes.isCompleteCarrierCode(raw) -> matchText.text = "Mã nhà mạng · bấm Gọi để thực hiện"
-                            else -> matchText.text = "Đang nhập mã · kết thúc bằng phím #"
+                        matchText.text = if (DialCodes.isCompleteCarrierCode(raw)) {
+                            "Mã nhà mạng · bấm Gọi để thực hiện"
+                        } else {
+                            "Đang nhập mã · kết thúc bằng phím #"
                         }
                     } else if (verdict != null && (verdict.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
                             verdict.trustLevel == CallerTrustLevel.SUSPICIOUS_ANNOY ||
@@ -2452,13 +2408,6 @@ class MainDialerActivity : AppCompatActivity() {
                 title = "Lịch sử cuộc gọi"
             ) { showNumberHistorySheet(displayTitle, item.number) }
         )
-        if (norm.isNotEmpty() && RecordingStore.hasAnyFor(this, norm)) menuRows.add(
-            FloatingGlassContextPopup.MenuRow(
-                iconRes = R.drawable.ic_record_dot,
-                title = "Bản ghi âm",
-                accentColor = palette.accentCoral
-            ) { RecordingUi.showRecordings(this, palette, "Bản ghi âm · $displayTitle", setOf(norm)) }
-        )
         if (!isServiceNumber) menuRows.add(
             FloatingGlassContextPopup.MenuRow(
                 iconRes = R.drawable.ic_alarm_callback,
@@ -2725,12 +2674,7 @@ class MainDialerActivity : AppCompatActivity() {
                 },
                 loadNote = { number -> prefs.getCallNote(number) },
                 saveNote = { number, note -> prefs.saveCallNote(number, note) },
-                bindPhoto = { view, uri -> bindThumbnail(view, uri) },
-                recordings = if (numbers.any { RecordingStore.hasAnyFor(this, it) }) {
-                    { RecordingUi.showRecordings(this, palette, "Bản ghi âm · ${contact.name}", numbers) }
-                } else {
-                    null
-                }
+                bindPhoto = { view, uri -> bindThumbnail(view, uri) }
             )
         )
     }
@@ -3233,8 +3177,6 @@ class MainDialerActivity : AppCompatActivity() {
         }
         val permHolder = FrameLayout(this).apply { addView(permCardView) }
         permCardHolder = permHolder
-        settingsCol.addView(buildRecordingSettings())
-
         val permAccordion = buildAccordionCard(
             key = "coloros_perms",
             iconRes = R.drawable.ic_check_circle,
@@ -3836,144 +3778,6 @@ class MainDialerActivity : AppCompatActivity() {
 
         scroll.addView(col)
         return page
-    }
-
-    // ---- cài đặt ghi âm cuộc gọi ------------------------------------------------------------
-
-    private fun recordStatus(): Pair<String, Int> = when (CallRecorder.readiness(this)) {
-        CallRecorder.Readiness.TWO_WAY -> "Hai chiều" to palette.accentEmerald
-        CallRecorder.Readiness.MIC -> "Bằng mic" to palette.accentEmerald
-        CallRecorder.Readiness.NEEDS_SETUP -> "Chưa bật" to palette.accentAmber
-    }
-
-    private fun refreshRecordBadge() {
-        val tv = recordBadgeTv ?: return
-        val (label, color) = recordStatus()
-        tv.text = label
-        tv.setTextColor(color)
-    }
-
-    private fun keepDaysLabel(days: Int): String = if (days <= 0) "Giữ mãi" else "Tự xóa sau $days ngày"
-
-    private fun buildRecordingSettings(): View {
-        val (badge, badgeColor) = recordStatus()
-        return buildAccordionCard(
-            key = "recording",
-            iconRes = R.drawable.ic_record_dot,
-            title = "Ghi âm cuộc gọi",
-            badgeText = badge,
-            badgeColor = badgeColor,
-            onBadgeReady = { recordBadgeTv = it }
-        ) { content ->
-            content.addView(buildSettingsLink(R.drawable.ic_tools_clean, "Thiết lập ghi âm", "Quyền micro, trợ năng và ghi hai chiều bằng Shizuku") { _ ->
-                RecordingUi.showSetup(this, palette) { refreshRecordBadge() }
-            })
-            content.addView(buildSettingsLink(R.drawable.ic_history_detail, "Nghe lại các bản ghi", "Nghe, chia sẻ, lưu ra máy hoặc xóa") { _ ->
-                RecordingUi.showRecordings(this, palette)
-            })
-            content.addView(buildSettingsLink(R.drawable.ic_headset_voice, "Tự động ghi âm", prefs.autoRecordMode.title) { sub ->
-                pickAutoRecordMode(sub)
-            })
-            content.addView(buildGlassToggleCard(
-                iconRes = R.drawable.ic_call_speaker,
-                title = "Tự bật loa ngoài khi ghi bằng mic",
-                subtitle = "Để thu rõ tiếng người bên kia. Không áp dụng khi ghi hai chiều hoặc đang đeo tai nghe",
-                checked = prefs.recordAutoSpeaker
-            ) { prefs.recordAutoSpeaker = it })
-            content.addView(buildSettingsLink(R.drawable.ic_trash_delete, "Thời gian giữ bản ghi", keepDaysLabel(prefs.recordKeepDays)) { sub ->
-                val options = listOf(0, 30, 90, 180)
-                LiquidGlassBottomSheet.showActions(
-                    context = this,
-                    palette = palette,
-                    title = "Thời gian giữ bản ghi",
-                    subtitle = "Bản ghi quá hạn sẽ bị xóa khỏi ứng dụng. Bản đã lưu ra máy không bị ảnh hưởng.",
-                    actions = options.map { days ->
-                        LiquidGlassBottomSheet.ActionRow(
-                            iconRes = R.drawable.ic_clock_schedule,
-                            title = keepDaysLabel(days) + if (days == prefs.recordKeepDays) " · đang chọn" else "",
-                            accentColor = if (days == prefs.recordKeepDays) palette.accentEmerald else null
-                        ) {
-                            prefs.recordKeepDays = days
-                            sub.text = keepDaysLabel(days)
-                        }
-                    }
-                )
-            })
-        }
-    }
-
-    private fun pickAutoRecordMode(sub: TextView) {
-        LiquidGlassBottomSheet.showActions(
-            context = this,
-            palette = palette,
-            title = "Tự động ghi âm",
-            subtitle = "Bắt đầu ghi ngay khi hai bên kết nối. Bấm ô “Ghi âm” trong cuộc gọi để dừng.",
-            actions = AutoRecordMode.entries.map { mode ->
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_record_dot,
-                    title = mode.title + if (mode == prefs.autoRecordMode) " · đang chọn" else "",
-                    accentColor = if (mode == prefs.autoRecordMode) palette.accentEmerald else null
-                ) {
-                    val apply = {
-                        prefs.autoRecordMode = mode
-                        sub.text = mode.title
-                        if (mode != AutoRecordMode.OFF && CallRecorder.readiness(this) == CallRecorder.Readiness.NEEDS_SETUP) {
-                            RecordingUi.showSetup(this, palette) { refreshRecordBadge() }
-                        }
-                    }
-                    if (mode == AutoRecordMode.OFF || prefs.recordConsentShown) {
-                        apply()
-                    } else {
-                        RecordingUi.showConsent(this, palette) {
-                            prefs.recordConsentShown = true
-                            apply()
-                        }
-                    }
-                }
-            }
-        )
-    }
-
-    /** Một dòng cài đặt chạm để mở; dòng phụ được truyền lại để cập nhật tại chỗ. */
-    private fun buildSettingsLink(iconRes: Int, title: String, subtitle: String, onClick: (TextView) -> Unit): View {
-        val d = resources.displayMetrics.density
-        val sub = TextView(this).apply {
-            text = subtitle
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(palette.textSecondary)
-            setPadding(0, dp(2f), 0, 0)
-        }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
-            setOnClickListener {
-                triggerHaptic()
-                onClick(sub)
-            }
-        }
-        row.addView(FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f)).apply { marginEnd = dp(11f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 11f, tintColor = palette.accentEmerald, tintStrength = 0.20f)
-            addView(vecIcon(iconRes, 17f, palette.textPrimary), FrameLayout.LayoutParams(dp(17f), dp(17f), Gravity.CENTER))
-        })
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(TextView(this).apply {
-            text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.textPrimary)
-        })
-        col.addView(sub)
-        row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(vecIcon(R.drawable.ic_chevron_down, 16f, palette.textMuted).apply { rotation = -90f })
-        UnifiedGlassTokens.attachSpringPress(row)
-        return row
     }
 
     private fun buildAccordionCard(

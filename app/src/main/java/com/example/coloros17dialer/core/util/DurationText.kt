@@ -2,7 +2,7 @@ package com.example.coloros17dialer.core.util
 
 import java.util.Locale
 
-/** "05:09" hoặc "1:02:07" khi cuộc gọi hay bản ghi dài hơn một giờ. */
+/** "05:09" hoặc "1:02:07" khi cuộc gọi dài hơn một giờ. */
 fun formatCallDuration(durationMs: Long): String {
     val total = (durationMs / 1000L).coerceAtLeast(0L)
     val h = total / 3600L

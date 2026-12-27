@@ -25,9 +25,6 @@ object CallSessionBus {
         /** Đường âm thanh hoặc trạng thái mic đã đổi (kể cả do tai nghe hay hệ thống). */
         fun onAudioStateChanged() {}
 
-        /** Bắt đầu, dừng hoặc lỗi ghi âm. */
-        fun onRecordingChanged() {}
-
         /** Nhà mạng chờ người dùng xác nhận trước khi gửi tiếp các số sau dấu ";". */
         fun onPostDialWait(call: Call, remaining: String) {}
     }
@@ -193,13 +190,6 @@ object CallSessionBus {
 
     fun notifyAudioStateChanged() {
         for (l in listeners) l.onAudioStateChanged()
-    }
-
-    fun notifyRecordingChanged() {
-        mainHandler.post {
-            for (l in listeners) l.onRecordingChanged()
-            inCallService?.refreshNotifications()
-        }
     }
 
     fun notifyPostDialWait(call: Call, remaining: String) {

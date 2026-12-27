@@ -1,7 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Bản ghi âm là dữ liệu riêng tư và rất nặng nên không đưa lên sao lưu đám mây. -->
-<data-extraction-rules>
-    <cloud-backup>
-        <exclude domain="file" path="recordings/" />
-    </cloud-backup>
-</data-extraction-rules>
+<data-extraction-rules/>

@@ -43,7 +43,6 @@ import com.example.coloros17dialer.core.data.TelecomRepository
 import com.example.coloros17dialer.core.model.CallerAssessment
 import com.example.coloros17dialer.core.model.CallerTrustLevel
 import com.example.coloros17dialer.core.poster.ContactPosterStore
-import com.example.coloros17dialer.core.record.CallRecorder
 import com.example.coloros17dialer.core.sensor.SmartCallGestureEngine
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.util.DialCodes
@@ -83,6 +82,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     private lateinit var secondaryCallStateTv: TextView
     private lateinit var btnMergeSecondary: TextView
     private lateinit var btnSwapSecondary: TextView
+    private lateinit var btnAddCall: FrameLayout
     private lateinit var preCallContextBox: LinearLayout
     private lateinit var preCallContextTv: TextView
     private lateinit var privacyUnlockBtn: LinearLayout
@@ -183,7 +183,6 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                         call?.details?.hasProperty(Call.Details.PROPERTY_HIGH_DEF_AUDIO) == true -> append(" · HD Voice")
                     }
                 }
-                updateRecordTile()
                 timerHandler.postDelayed(this, 1000L)
             }
         }
@@ -396,6 +395,24 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         }
         UnifiedGlassTokens.attachSpringPress(btnMinimize)
         topHeaderBar.addView(btnMinimize)
+
+        // Đối xứng với nút thu nhỏ: gọi thêm người, chỉ hiện khi đã có người nghe máy.
+        btnAddCall = FrameLayout(this).apply {
+            contentDescription = "Gọi thêm người"
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(dp(34f), dp(34f), Gravity.START or Gravity.CENTER_VERTICAL)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 17f, isCapsuleDock = true)
+            addView(
+                vecIcon(R.drawable.ic_call_add, 18f, palette.textPrimary),
+                FrameLayout.LayoutParams(dp(18f), dp(18f), Gravity.CENTER)
+            )
+            setOnClickListener {
+                vibrateOnce(14L)
+                openAddCall()
+            }
+        }
+        UnifiedGlassTokens.attachSpringPress(btnAddCall)
+        topHeaderBar.addView(btnAddCall)
 
         // 2. Center Hero Section: Glowing 3D Shield Medallion + Caller Title + Trust Badge + Dual-Ribbon Live Audio Wave!
         val heroSection = LinearLayout(this).apply {
@@ -737,14 +754,12 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             listOf(
                 R.drawable.ic_call_speaker to TILE_SPEAKER,
                 R.drawable.ic_call_mic_off to TILE_MUTE,
-                R.drawable.ic_nav_keypad to TILE_KEYPAD,
-                R.drawable.ic_record_dot to TILE_RECORD
+                R.drawable.ic_nav_keypad to TILE_KEYPAD
             ),
             listOf(
                 R.drawable.ic_call_note to TILE_NOTE,
                 R.drawable.ic_call_volume to TILE_VOLUME,
-                R.drawable.ic_call_hold to TILE_HOLD,
-                R.drawable.ic_call_add to TILE_ADD
+                R.drawable.ic_call_hold to TILE_HOLD
             )
         )
         tileViews.clear()
@@ -762,7 +777,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                        if (idx < rowItems.lastIndex) marginEnd = dp(9f)
+                        if (idx < rowItems.lastIndex) marginEnd = dp(11f)
                     }
                     background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
                     contentDescription = label
@@ -789,7 +804,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 tile.addView(vecIcon(iconRes, 24f, palette.textPrimary))
                 tile.addView(TextView(this).apply {
                     text = label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     setTextColor(palette.textSecondary)
                     gravity = Gravity.CENTER
@@ -1073,16 +1088,15 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         }
     }
 
-    private fun setTile(name: String, active: Boolean, caption: String, accent: Int = palette.accentEmerald) {
+    private fun setTile(name: String, active: Boolean, caption: String) {
         val tile = tileViews[name] ?: return
         val captionTv = tile.getChildAt(1) as? TextView
-        val key = "$active|$accent"
         if (captionTv?.text?.toString() != caption) captionTv?.text = caption
-        if (tile.tag == key) return
-        tile.tag = key
+        if (tile.tag == active) return
+        tile.tag = active
         tile.background = UnifiedGlassTokens.glassCard(
             palette, resources.displayMetrics.density, radiusDp = 18f,
-            tintColor = if (active) accent else null,
+            tintColor = if (active) palette.accentEmerald else null,
             tintStrength = 0.26f
         )
         tile.isSelected = active
@@ -1103,19 +1117,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         val muted = CallSessionBus.isMuted
         setTile(TILE_MUTE, muted, if (muted) "Mic đang tắt" else TILE_MUTE)
         val held = CallSessionBus.getStateOf(CallSessionBus.activeCall) == Call.STATE_HOLDING
-        setTile(TILE_HOLD, held, if (held) "Đang giữ" else TILE_HOLD)
-        updateRecordTile()
-    }
-
-    private fun updateRecordTile() {
-        val recording = CallRecorder.isRecording
-        val since = CallRecorder.recordingSinceMs
-        val caption = when {
-            !recording -> TILE_RECORD
-            since == 0L -> "Đang bật…"
-            else -> "● " + formatCallDuration(System.currentTimeMillis() - since)
-        }
-        setTile(TILE_RECORD, recording, caption, palette.accentCoral)
+        setTile(TILE_HOLD, held, if (held) "Đang giữ máy" else TILE_HOLD)
     }
 
     private fun handleActiveTileClick(label: String) {
@@ -1139,8 +1141,6 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 if (am != null) LiquidGlassBottomSheet.showCallVolume(this, palette, am)
             }
             TILE_KEYPAD -> toggleDtmfSmooth(!isDtmfOpen)
-            TILE_RECORD -> toggleRecording()
-            TILE_ADD -> openAddCall()
             TILE_NOTE -> {
                 val norm = currentAssessment?.normalizedNumber.orEmpty()
                 if (norm.isEmpty()) {
@@ -1196,49 +1196,6 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             )
         } catch (_: Throwable) {
         }
-    }
-
-    // ---- ghi âm -----------------------------------------------------------------------------
-
-    private fun toggleRecording() {
-        if (CallRecorder.isRecording) {
-            CallRecorder.stop()
-            return
-        }
-        if (CallSessionBus.getStateOf(CallSessionBus.activeCall) != Call.STATE_ACTIVE) {
-            Toast.makeText(this, "Chỉ ghi âm được khi hai bên đang nói chuyện", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (prefs.recordConsentShown) {
-            startRecordingOrSetup()
-        } else {
-            RecordingUi.showConsent(this, palette) {
-                prefs.recordConsentShown = true
-                startRecordingOrSetup()
-            }
-        }
-    }
-
-    private fun startRecordingOrSetup() {
-        if (CallRecorder.readiness(this) == CallRecorder.Readiness.NEEDS_SETUP) {
-            RecordingUi.showSetup(this, palette)
-            return
-        }
-        CallSessionBus.inCallService?.let { CallRecorder.startManually(it) }
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        // Còn thiếu bước khác thì tấm hướng dẫn vẫn đang mở, không mở chồng thêm.
-        if (requestCode == RecordingUi.REQUEST_MIC &&
-            CallRecorder.readiness(this) != CallRecorder.Readiness.NEEDS_SETUP
-        ) {
-            startRecordingOrSetup()
-        }
-    }
-
-    override fun onRecordingChanged() {
-        runOnUiThread { updateRecordTile() }
     }
 
     override fun onAudioStateChanged() {
@@ -1350,6 +1307,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         waveLeft.visibility = View.GONE
         waveRight.visibility = View.GONE
         liveRibbonWave.visibility = View.INVISIBLE
+        btnAddCall.visibility = View.GONE
         listOf(activeControlsHost, incomingControlsHost).forEach { it.alpha = 0.35f }
         timerHandler.postDelayed(finishAfterEnd, END_NOTICE_MS)
     }
@@ -1553,6 +1511,8 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             refreshTiles()
+            val talking = state == Call.STATE_ACTIVE || state == Call.STATE_HOLDING
+            btnAddCall.visibility = if (talking) View.VISIBLE else View.GONE
 
             if (targetMode == 1) {
                 volumeControlStream = AudioManager.STREAM_RING
@@ -1959,11 +1919,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         private const val TILE_SPEAKER = "Loa ngoài"
         private const val TILE_MUTE = "Tắt mic"
         private const val TILE_KEYPAD = "Bàn phím"
-        private const val TILE_RECORD = "Ghi âm"
         private const val TILE_NOTE = "Ghi chú"
         private const val TILE_VOLUME = "Âm lượng"
         private const val TILE_HOLD = "Giữ máy"
-        private const val TILE_ADD = "Gọi thêm"
         private const val END_NOTICE_MS = 1_100L
     }
 }

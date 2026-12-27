@@ -7,7 +7,4 @@
     <string name="shortcut_missed_long">Xem cuộc gọi nhỡ</string>
     <string name="shortcut_focus_short">Tập trung</string>
     <string name="shortcut_focus_long">Bật / tắt Khiên Tập trung</string>
-    <string name="record_accessibility_label">Ghi âm cuộc gọi (Điện thoại)</string>
-    <string name="record_accessibility_summary">Cho phép thu mic trong lúc gọi</string>
-    <string name="record_accessibility_description">Android chỉ cho ứng dụng thu mic trong cuộc gọi khi có dịch vụ trợ năng đang bật. Dịch vụ này không đọc nội dung màn hình, không theo dõi thao tác và không gửi dữ liệu đi đâu. Tắt đi thì chỉ mất chức năng ghi âm bằng mic.</string>
 </resources>

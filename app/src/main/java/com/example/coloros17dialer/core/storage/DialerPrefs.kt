@@ -7,7 +7,6 @@ import com.example.coloros17dialer.core.model.GlassThemeMode
 import com.example.coloros17dialer.core.model.ShieldProfile
 import com.example.coloros17dialer.core.model.SpeedDialEntry
 import com.example.coloros17dialer.core.model.SwipeActionOption
-import com.example.coloros17dialer.core.record.AutoRecordMode
 import com.example.coloros17dialer.core.spam.ShieldScheduleEvaluator
 import org.json.JSONArray
 import org.json.JSONObject
@@ -127,26 +126,6 @@ class DialerPrefs(context: Context) {
     var announceCallerVoice: Boolean
         get() = prefs.getBoolean("announce_caller_voice", true)
         set(v) = prefs.edit().putBoolean("announce_caller_voice", v).apply()
-
-    // --- Ghi âm cuộc gọi ---
-    /** Người dùng đã đọc lưu ý trước khi ghi âm lần đầu. */
-    var recordConsentShown: Boolean
-        get() = prefs.getBoolean("record_consent_shown", false)
-        set(v) = prefs.edit().putBoolean("record_consent_shown", v).apply()
-
-    var autoRecordMode: AutoRecordMode
-        get() = AutoRecordMode.fromId(prefs.getString("auto_record_mode", AutoRecordMode.OFF.id))
-        set(v) = prefs.edit().putString("auto_record_mode", v.id).apply()
-
-    /** Tự bật loa ngoài khi ghi bằng mic, để thu rõ tiếng người bên kia. */
-    var recordAutoSpeaker: Boolean
-        get() = prefs.getBoolean("record_auto_speaker", false)
-        set(v) = prefs.edit().putBoolean("record_auto_speaker", v).apply()
-
-    /** Số ngày giữ bản ghi âm; 0 là giữ mãi. */
-    var recordKeepDays: Int
-        get() = prefs.getInt("record_keep_days", 0)
-        set(v) = prefs.edit().putInt("record_keep_days", v.coerceAtLeast(0)).apply()
 
     var announceHeadsetOnly: Boolean
         get() = prefs.getBoolean("announce_headset_only", true)
@@ -663,9 +642,6 @@ class DialerPrefs(context: Context) {
         out.put("floating_mini_capsule", floatingMiniCapsuleEnabled)
         out.put("announce_caller_voice", announceCallerVoice)
         out.put("announce_headset_only", announceHeadsetOnly)
-        out.put("v6_auto_record_mode", autoRecordMode.id)
-        out.put("v6_record_auto_speaker", recordAutoSpeaker)
-        out.put("v6_record_keep_days", recordKeepDays)
         out.put("glass_theme_mode", glassThemeMode.id)
         out.put("glass_opacity_pct", glassOpacityPct)
         out.put("glass_blur_radius", glassBlurRadius)
@@ -697,12 +673,6 @@ class DialerPrefs(context: Context) {
             floatingMiniCapsuleEnabled = root.optBoolean("floating_mini_capsule", true)
             announceCallerVoice = root.optBoolean("announce_caller_voice", true)
             announceHeadsetOnly = root.optBoolean("announce_headset_only", true)
-            // Bản sao lưu cũ chưa có phần ghi âm thì giữ nguyên thiết lập hiện tại.
-            if (root.has("v6_auto_record_mode")) {
-                autoRecordMode = AutoRecordMode.fromId(root.optString("v6_auto_record_mode"))
-                recordAutoSpeaker = root.optBoolean("v6_record_auto_speaker", false)
-                recordKeepDays = root.optInt("v6_record_keep_days", 0)
-            }
             autoSyncSystemBlocked = root.optBoolean("auto_sync_system_blocked", true)
             val savedUrl = root.optString("community_spam_db_url", "")
             if (savedUrl.isNotBlank()) communitySpamDbUrl = savedUrl
