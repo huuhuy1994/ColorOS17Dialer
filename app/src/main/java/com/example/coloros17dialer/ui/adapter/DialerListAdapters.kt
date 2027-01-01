@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.provider.CallLog
-import android.text.format.DateUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -20,6 +19,9 @@ import com.example.coloros17dialer.core.model.CallerTrustLevel
 import com.example.coloros17dialer.core.model.ContactItem
 import com.example.coloros17dialer.core.model.GroupedRecentCall
 import com.example.coloros17dialer.core.util.ContactMerger
+import com.example.coloros17dialer.core.util.CallTimeText
+import com.example.coloros17dialer.ui.glass.LiquidStyle
+import com.example.coloros17dialer.ui.glass.avatarGlass
 import com.example.coloros17dialer.ui.glass.CircleBitmapDrawable
 import com.example.coloros17dialer.core.util.ContactSection
 import com.example.coloros17dialer.core.util.DayLabel
@@ -184,12 +186,12 @@ class CallLogAdapter(
         titleRow.addView(verifiedIcon)
 
         val statusTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
         }
         val metaTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTextColor(palette.textMuted)
         }
         statusTv.maxWidth = dp(150f)
@@ -206,15 +208,15 @@ class CallLogAdapter(
         })
 
         val callBtn = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 21f)
+            layoutParams = LinearLayout.LayoutParams(dp(46f), dp(46f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 23f)
             addView(
                 ImageView(context).apply {
-                    setImageResource(R.drawable.ic_phone_outline)
-                    setColorFilter(palette.accentEmerald)
+                    setImageResource(R.drawable.ic_phone_filled)
+                    setColorFilter(if (palette.isDark) palette.accentEmerald else palette.accentEmeraldDeep)
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 },
-                FrameLayout.LayoutParams(dp(16f), dp(16f), Gravity.CENTER)
+                FrameLayout.LayoutParams(dp(19f), dp(19f), Gravity.CENTER)
             )
         }
         UnifiedGlassTokens.attachSpringPress(callBtn)
@@ -259,10 +261,12 @@ class CallLogAdapter(
         }
         if (h.boundAccent != accent) {
             h.boundAccent = accent
-            h.badgeBox.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 23f, tintColor = accent, tintStrength = 0.42f)
+            h.badgeBox.background = avatarGlass(palette, d, 23f, accent)
         }
         h.badgeIcon.setImageResource(statusIconRes)
-        h.badgeIcon.setColorFilter(Color.WHITE)
+        val ink = if (palette.isDark) LiquidStyle.mix(accent, Color.WHITE, 0.45f) else LiquidStyle.mix(accent, Color.BLACK, 0.42f)
+        h.badgeIcon.setColorFilter(ink)
+        h.initialTv.setTextColor(ink)
         val contactInitial: String? = if (item.assessment.trustLevel == CallerTrustLevel.CONTACT) {
             item.cachedName?.trim()?.firstOrNull { it.isLetterOrDigit() }?.uppercase()
         } else null
@@ -291,25 +295,21 @@ class CallLogAdapter(
         val statusColor = if (item.callType == CallLog.Calls.MISSED_TYPE &&
             item.assessment.trustLevel == CallerTrustLevel.CONTACT
         ) palette.accentCoral else accent
+        // Người trong danh bạ thì tên đã đủ; chỉ số lạ mới cần nhãn
+        h.statusTv.visibility = if (item.assessment.trustLevel == CallerTrustLevel.CONTACT) View.GONE else View.VISIBLE
         h.statusTv.text = statusLine
         h.statusTv.setTextColor(statusColor)
 
-        val relTime = DateUtils.getRelativeTimeSpanString(
-            item.timestampMs,
-            System.currentTimeMillis(),
-            DateUtils.MINUTE_IN_MILLIS
-        )
-        val dirMark: String
-        val dirWord: String
-        when (item.callType) {
-            CallLog.Calls.OUTGOING_TYPE -> { dirMark = "↗"; dirWord = "Cuộc gọi đi" }
-            CallLog.Calls.MISSED_TYPE -> { dirMark = "↙"; dirWord = "Cuộc gọi nhỡ" }
-            CallLog.Calls.REJECTED_TYPE -> { dirMark = "↙ Từ chối ·"; dirWord = "Cuộc gọi đã từ chối" }
-            CallLog.Calls.BLOCKED_TYPE -> { dirMark = "↙ Đã chặn ·"; dirWord = "Cuộc gọi đã chặn" }
-            else -> { dirMark = "↙"; dirWord = "Cuộc gọi đến" }
+        val relTime = CallTimeText.ago(item.timestampMs, System.currentTimeMillis())
+        val (mark, word) = when (item.callType) {
+            CallLog.Calls.OUTGOING_TYPE -> "Gọi đi" to "Cuộc gọi đi"
+            CallLog.Calls.MISSED_TYPE -> "Nhỡ" to "Cuộc gọi nhỡ"
+            CallLog.Calls.REJECTED_TYPE -> "Từ chối" to "Cuộc gọi đã từ chối"
+            CallLog.Calls.BLOCKED_TYPE -> "Đã chặn" to "Cuộc gọi đã chặn"
+            else -> "" to "Cuộc gọi đến"
         }
-        h.metaTv.text = "$dirMark $relTime · ${item.simSlotLabel}"
-        h.metaTv.contentDescription = "$dirWord, $relTime, ${item.simSlotLabel}"
+        h.metaTv.text = listOf(mark, if (mark.isEmpty()) relTime else relTime.replaceFirstChar { it.lowercase() }, item.simSlotLabel).filter { it.isNotBlank() }.joinToString(" · ")
+        h.metaTv.contentDescription = "$word, $relTime, ${item.simSlotLabel}"
 
         h.root.setOnClickListener { onRowClick(group, h.root) }
         h.callBtn.contentDescription = "Gọi $baseTitle"
@@ -514,8 +514,8 @@ class ContactsAdapter(
             layoutParams = LinearLayout.LayoutParams(dp(13f), dp(13f)).apply { marginEnd = dp(5f) }
         }
         val nameTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(palette.textPrimary)
             maxLines = 1
         }
@@ -523,22 +523,22 @@ class ContactsAdapter(
         nameRow.addView(nameTv)
 
         val phoneTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTextColor(palette.textSecondary)
         }
         col.addView(nameRow)
         col.addView(phoneTv)
 
         val callBtn = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 21f)
+            layoutParams = LinearLayout.LayoutParams(dp(46f), dp(46f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 23f)
             addView(
                 ImageView(context).apply {
-                    setImageResource(R.drawable.ic_phone_outline)
-                    setColorFilter(palette.accentEmerald)
+                    setImageResource(R.drawable.ic_phone_filled)
+                    setColorFilter(if (palette.isDark) palette.accentEmerald else palette.accentEmeraldDeep)
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 },
-                FrameLayout.LayoutParams(dp(16f), dp(16f), Gravity.CENTER)
+                FrameLayout.LayoutParams(dp(19f), dp(19f), Gravity.CENTER)
             )
         }
 
@@ -554,7 +554,7 @@ class ContactsAdapter(
             is Row.Section -> {
                 val tv = (holder as SectionHolder).tv
                 tv.text = row.label
-                tv.setTextColor(palette.textSecondary)
+                tv.setTextColor(if (palette.isDark) palette.accentEmerald else palette.accentEmeraldDeep)
             }
             is Row.Person -> { paintRow(holder.itemView, position); bindContact(holder as ContactHolder, row.contact) }
         }
@@ -572,7 +572,8 @@ class ContactsAdapter(
         h.avatarTv.text = c.name.firstOrNull()?.uppercase() ?: "?"
         if (h.boundAccent != avatarAccent) {
             h.boundAccent = avatarAccent
-            h.avatarTv.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 23f, tintColor = avatarAccent, tintStrength = 0.42f)
+            h.avatarTv.background = avatarGlass(palette, d, 23f, avatarAccent)
+            h.avatarTv.setTextColor(if (palette.isDark) LiquidStyle.mix(avatarAccent, Color.WHITE, 0.45f) else LiquidStyle.mix(avatarAccent, Color.BLACK, 0.42f))
         }
         // Mục Yêu thích đã có tiêu đề nhóm riêng nên không cần ngôi sao lặp ở từng dòng.
         h.starIcon.visibility = View.GONE

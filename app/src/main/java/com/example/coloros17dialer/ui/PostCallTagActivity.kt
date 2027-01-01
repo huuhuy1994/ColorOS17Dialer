@@ -1,16 +1,8 @@
 package com.example.coloros17dialer.ui
 
-import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.example.coloros17dialer.R
@@ -19,6 +11,9 @@ import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.data.SystemBlockedNumberSync
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.core.util.ZaloLauncher
+import com.example.coloros17dialer.ui.glass.GlassActionBar
+import com.example.coloros17dialer.ui.glass.GlassGrid
+import com.example.coloros17dialer.ui.glass.LiquidGlassBottomSheet
 import com.example.coloros17dialer.ui.glass.UnifiedGlassTokens
 
 class PostCallTagActivity : AppCompatActivity() {
@@ -40,113 +35,51 @@ class PostCallTagActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
 
-        val root = FrameLayout(this).apply { setOnClickListener { finish() } }
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
-            background = UnifiedGlassTokens.sheetSurface(palette, d, radiusDp = 28f)
-            setOnClickListener { /* consume */ }
-        }
-
-        card.addView(TextView(this).apply {
-            text = "Gắn nhãn số lạ · $display"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.textPrimary)
-        })
-
-        card.addView(TextView(this).apply {
-            text = "Giúp Khiên AI tự động nhận diện cho các cuộc gọi sau"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(palette.textSecondary)
-            setPadding(0, dp(3f), 0, dp(12f))
-        })
-
+        class Tag(val icon: Int, val short: String, val label: String, val level: CallerTrustLevel)
         val tags = listOf(
-            Triple(R.drawable.ic_status_blocked, "Lừa đảo / Spam", CallerTrustLevel.SCAM_BLOCKED to palette.accentCoral),
-            Triple(R.drawable.ic_status_warning, "Quảng cáo / BĐS", CallerTrustLevel.SUSPICIOUS_ANNOY to palette.accentAmber),
-            Triple(R.drawable.ic_status_verified, "Shipper / Giao hàng", CallerTrustLevel.VERIFIED_UTILITY to palette.accentEmerald),
-            Triple(R.drawable.ic_nav_contacts, "Số an toàn", CallerTrustLevel.CONTACT to palette.accentCobalt)
+            Tag(R.drawable.ic_g_home, "Shipper", "Shipper / Giao hàng", CallerTrustLevel.VERIFIED_UTILITY),
+            Tag(R.drawable.ic_nav_contacts, "Người quen", "Số an toàn", CallerTrustLevel.CONTACT),
+            Tag(R.drawable.ic_tag_label, "Khách hàng", "Khách hàng", CallerTrustLevel.CONTACT),
+            Tag(R.drawable.ic_status_warning, "Làm phiền", "Quảng cáo / BĐS", CallerTrustLevel.SUSPICIOUS_ANNOY),
+            Tag(R.drawable.ic_list_block, "Lừa đảo", "Lừa đảo / Spam", CallerTrustLevel.SCAM_BLOCKED),
+            Tag(R.drawable.ic_zalo_chat, "Nhắn Zalo", "", CallerTrustLevel.NEUTRAL_UNKNOWN)
         )
-
-        for ((iconRes, label, pair) in tags) {
-            val (level, color) = pair
-            val pill = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(44f)
-                ).apply { bottomMargin = dp(8f) }
-                background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f, tintColor = color, tintStrength = 0.36f)
-                addView(ImageView(this@PostCallTagActivity).apply {
-                    setImageResource(iconRes)
-                    setColorFilter(Color.WHITE)
-                    layoutParams = LinearLayout.LayoutParams(dp(16f), dp(16f)).apply { marginEnd = dp(8f) }
-                })
-                addView(TextView(this@PostCallTagActivity).apply {
-                    text = label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    setTextColor(Color.WHITE)
-                })
-                setOnClickListener {
-                    autoCloseHandler.removeCallbacksAndMessages(null)
-                    prefs.saveUserTag(norm, label, level)
-                    if (prefs.autoSyncSystemBlocked) {
-                        if (level == CallerTrustLevel.SCAM_BLOCKED) SystemBlockedNumberSync.pushNumberToSystem(this@PostCallTagActivity, norm)
-                        else SystemBlockedNumberSync.removeNumberFromSystem(this@PostCallTagActivity, norm)
-                    }
-                    Toast.makeText(this@PostCallTagActivity, "Đã gắn nhãn '$label' cho $display", Toast.LENGTH_SHORT).show()
-                    finish()
-                }
-            }
-            UnifiedGlassTokens.attachSpringPress(pill)
-            card.addView(pill)
-        }
-
-        val zaloRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(42f)
-            ).apply { topMargin = dp(2f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f, tintColor = palette.accentCobalt, tintStrength = 0.20f)
-            addView(ImageView(this@PostCallTagActivity).apply {
-                setImageResource(R.drawable.ic_zalo_chat)
-                setColorFilter(palette.accentCobalt)
-                layoutParams = LinearLayout.LayoutParams(dp(16f), dp(16f)).apply { marginEnd = dp(8f) }
-            })
-            addView(TextView(this@PostCallTagActivity).apply {
-                text = "Nhắn Zalo 1 chạm"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(palette.textPrimary)
-            })
-            setOnClickListener {
+        var picked = -1
+        val closer = Runnable { if (!isFinishing) finish() }
+        val bar = GlassActionBar(this, palette, 60f)
+        fun paintMain() {
+            bar.green(R.drawable.ic_g_check, if (picked < 0) "Chọn một nhãn" else "Lưu nhãn") {
+                val tag = tags.getOrNull(picked) ?: return@green
                 autoCloseHandler.removeCallbacksAndMessages(null)
-                ZaloLauncher.openZaloChat(this@PostCallTagActivity, raw)
+                prefs.saveUserTag(norm, tag.label, tag.level)
+                if (prefs.autoSyncSystemBlocked) {
+                    if (tag.level == CallerTrustLevel.SCAM_BLOCKED) SystemBlockedNumberSync.pushNumberToSystem(this, norm)
+                    else SystemBlockedNumberSync.removeNumberFromSystem(this, norm)
+                }
+                Toast.makeText(this, "Đã lưu nhãn ${tag.short} cho $display", Toast.LENGTH_SHORT).show()
                 finish()
             }
+            bar.main.alpha = if (picked < 0) 0.55f else 1f
         }
-        UnifiedGlassTokens.attachSpringPress(zaloRow)
-        card.addView(zaloRow)
-
-        val lp = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM
-        ).apply {
-            marginStart = dp(16f)
-            marginEnd = dp(16f)
-            bottomMargin = dp(28f)
+        paintMain()
+        lateinit var grid: GlassGrid
+        grid = GlassGrid(this, palette, 3, dp(92f), tags.map { GlassGrid.Item(it.icon, label = it.short) }, 28f) { i ->
+            // Đang chọn thì không tự đóng nữa
+            autoCloseHandler.removeCallbacksAndMessages(null)
+            if (tags[i].label.isEmpty()) {
+                ZaloLauncher.openZaloChat(this, raw)
+                finish()
+                return@GlassGrid
+            }
+            picked = i
+            grid.choose(i)
+            paintMain()
         }
-        root.addView(card, lp)
-        setContentView(root)
-
-        autoCloseHandler.postDelayed({ if (!isFinishing) finish() }, 7500L)
+        LiquidGlassBottomSheet.showPanel(this, palette, "Số này là ai?", display, grid, bar) { dialog ->
+            bar.side(R.drawable.ic_g_close, "Đóng") { dialog.dismiss() }
+            dialog.setOnDismissListener { finish() }
+        }
+        autoCloseHandler.postDelayed(closer, 9000L)
     }
 
     override fun onDestroy() {

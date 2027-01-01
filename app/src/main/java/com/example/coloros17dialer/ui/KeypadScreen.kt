@@ -10,7 +10,6 @@ import android.provider.CallLog
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextUtils
-import android.text.format.DateUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.util.TypedValue
@@ -33,10 +32,12 @@ import com.example.coloros17dialer.core.model.RecentCallItem
 import com.example.coloros17dialer.core.t9.KeypadMatcher
 import com.example.coloros17dialer.core.t9.T9Name
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
+import com.example.coloros17dialer.core.util.CallTimeText
 import com.example.coloros17dialer.core.util.DialCodes
 import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.ui.glass.GlassKeypadView
 import com.example.coloros17dialer.ui.glass.LiquidEnv
+import com.example.coloros17dialer.ui.glass.LiquidScene
 import com.example.coloros17dialer.ui.glass.RoundGlassAction
 import com.example.coloros17dialer.ui.glass.UnifiedGlassTokens
 import com.example.coloros17dialer.ui.glass.instantPress
@@ -100,6 +101,8 @@ class KeypadScreen(
 
     private val backdrop = View(context)
     private val dangerBackdrop = View(context)
+    private val calmScene = UnifiedGlassTokens.screenBackdrop(palette)
+    private val alarmScene = UnifiedGlassTokens.screenBackdrop(palette, palette.accentCoral)
     private val column = LinearLayout(context)
     private val topArea = LinearLayout(context)
     private val numberTv = TextView(context)
@@ -146,8 +149,8 @@ class KeypadScreen(
     init {
         isClickable = true
         clipChildren = false
-        backdrop.background = UnifiedGlassTokens.screenBackdrop(palette)
-        dangerBackdrop.background = UnifiedGlassTokens.screenBackdrop(palette, palette.accentCoral)
+        backdrop.background = calmScene
+        dangerBackdrop.background = alarmScene
         dangerBackdrop.alpha = 0f
         addView(backdrop, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(dangerBackdrop, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -495,6 +498,7 @@ class KeypadScreen(
     /** 0 là đóng, 1 là mở hết. Tấm phím trồi lên còn thanh Gọi hiện ra ngay chỗ của dock. */
     fun setProgress(p: Float) {
         visibility = if (p <= 0.004f) View.GONE else View.VISIBLE
+        if (danger) LiquidScene.swap(this, if (p > 0.5f) alarmScene else calmScene)
         backdrop.alpha = p
         dangerBackdrop.visibility = if (danger) View.VISIBLE else View.GONE
         dangerBackdrop.alpha = if (danger) p else 0f
@@ -747,7 +751,7 @@ class KeypadScreen(
             CallLog.Calls.REJECTED_TYPE -> "Từ chối"
             else -> "Gọi đến"
         }
-        val ago = DateUtils.getRelativeTimeSpanString(r.timestampMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE)
+        val ago = CallTimeText.ago(r.timestampMs, System.currentTimeMillis()).replaceFirstChar { it.lowercase() }
         val named = title != shownNumber
         return Match(
             title = if (named) title else mark(title, KeypadMatcher.numberRange(title, q)),
@@ -843,6 +847,7 @@ class KeypadScreen(
         if (danger != blocked) {
             danger = blocked
             holdAnim?.cancel()
+            LiquidScene.swap(this, if (blocked) alarmScene else calmScene)
             dangerBackdrop.visibility = View.VISIBLE
             dangerBackdrop.animate().alpha(if (blocked) 1f else 0f)
                 .setDuration(if (LiquidEnv.still(context)) 0L else 260L)

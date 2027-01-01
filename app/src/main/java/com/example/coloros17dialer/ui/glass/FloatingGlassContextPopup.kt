@@ -13,7 +13,6 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -73,161 +72,64 @@ object FloatingGlassContextPopup {
             setOnClickListener { dialog.dismiss() }
         }
 
-        val popupWidth = minOf(dp(294f), dm.widthPixels - dp(32f))
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(11f), dp(11f), dp(11f), dp(9f))
-            background = UnifiedGlassTokens.sheetSurface(palette, d, radiusDp = 24f)
-            elevation = dp(12f).toFloat()
+            setPadding(dp(12f), dp(20f), dp(12f), dp(12f))
+            background = UnifiedGlassTokens.sheetSurface(palette, d, radiusDp = 38f)
+            clipChildren = false
             isClickable = true
             isFocusable = true
         }
 
-        val headerBox = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(4f), dp(2f), dp(4f), dp(8f))
+        val head = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10f), 0, dp(10f), dp(18f))
         }
-        headerBox.addView(TextView(context).apply {
+        if (quickActions.isNotEmpty()) head.addView(
+            letterAvatar(context, palette, title, 50f), LinearLayout.LayoutParams(dp(50f), dp(50f)).apply { marginEnd = dp(14f) }
+        )
+        val names = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        names.addView(TextView(context).apply {
             text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
-        if (!subtitle.isNullOrBlank()) {
-            headerBox.addView(TextView(context).apply {
-                text = subtitle.replace("\n", " · ")
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(palette.textSecondary)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(0, dp(2f), 0, 0)
-            })
-        }
-        card.addView(headerBox)
+        if (!subtitle.isNullOrBlank()) names.addView(TextView(context).apply {
+            text = subtitle.replace("\n", " · ")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(palette.textSecondary)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(2f), 0, 0)
+        })
+        head.addView(names, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(head)
 
         if (quickActions.isNotEmpty()) {
-            val quickRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8f) }
-            }
-            quickActions.forEachIndexed { idx, qa ->
-                val btn = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    setPadding(dp(3f), dp(8f), dp(3f), dp(7f))
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (idx > 0) marginStart = dp(5f)
-                    }
-                    background = UnifiedGlassTokens.glassCard(
-                        palette = palette,
-                        density = d,
-                        radiusDp = 14f,
-                        tintColor = qa.accentColor,
-                        tintStrength = 0.28f
-                    )
-                    setOnClickListener {
-                        dialog.dismiss()
-                        qa.onClick()
-                    }
-                }
-                UnifiedGlassTokens.attachSpringPress(btn)
-                btn.addView(
-                    ImageView(context).apply {
-                        setImageResource(qa.iconRes)
-                        setColorFilter(qa.accentColor)
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                    },
-                    LinearLayout.LayoutParams(dp(20f), dp(20f)).apply { bottomMargin = dp(3f) }
-                )
-                btn.addView(TextView(context).apply {
-                    text = qa.label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    setTextColor(palette.textPrimary)
-                    gravity = Gravity.CENTER
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                })
-                quickRow.addView(btn)
-            }
-            card.addView(quickRow)
-        }
-
-        val dividerColor = if (palette.isDark) Color.argb(46, 255, 255, 255) else Color.argb(32, 15, 23, 42)
-        card.addView(View(context).apply {
-            setBackgroundColor(dividerColor)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(1f)
-            ).apply {
-                marginStart = dp(4f)
-                marginEnd = dp(4f)
-                bottomMargin = dp(3f)
-            }
-        })
-
-        val rowsHost = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        rows.forEachIndexed { idx, rowItem ->
-            if (rowItem.isDestructive && idx > 0) {
-                rowsHost.addView(View(context).apply {
-                    setBackgroundColor(dividerColor)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        dp(1f)
-                    ).apply {
-                        topMargin = dp(3f)
-                        bottomMargin = dp(3f)
-                        marginStart = dp(6f)
-                        marginEnd = dp(6f)
-                    }
-                })
-            }
-            val rowTint = when {
-                rowItem.isDestructive -> palette.accentCoral
-                rowItem.accentColor != null -> rowItem.accentColor
-                else -> palette.textPrimary
-            }
-            val rowView = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8f), dp(8.5f), dp(8f), dp(8.5f))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-                setOnClickListener {
+            val quickRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
+            val ink = if (palette.isDark) palette.accentEmerald else palette.accentEmeraldDeep
+            quickActions.forEach { qa ->
+                quickRow.addView(RoundGlassAction(context, palette, qa.iconRes, qa.label, ink) {
                     dialog.dismiss()
-                    rowItem.onClick()
-                }
+                    qa.onClick()
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             }
-            UnifiedGlassTokens.attachSpringPress(rowView)
-            rowView.addView(
-                ImageView(context).apply {
-                    setImageResource(rowItem.iconRes)
-                    setColorFilter(rowTint)
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                },
-                LinearLayout.LayoutParams(dp(19f), dp(19f)).apply { marginEnd = dp(10f) }
-            )
-            rowView.addView(TextView(context).apply {
-                text = rowItem.title
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                typeface = Typeface.create("sans-serif-medium", if (rowItem.isDestructive) Typeface.BOLD else Typeface.NORMAL)
-                setTextColor(if (rowItem.isDestructive) palette.accentCoral else palette.textPrimary)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            })
-            rowsHost.addView(rowView)
+            card.addView(quickRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(18f) })
         }
 
-        val maxListHeight = (dm.heightPixels * 0.40f).toInt()
+        val rowsHost = GlassRows(context, palette)
+        rows.forEach { item ->
+            rowsHost.add(item.iconRes, item.title, if (item.isDestructive) palette.accentCoral else null) {
+                dialog.dismiss()
+                item.onClick()
+            }
+        }
+
+        val maxListHeight = (dm.heightPixels * 0.52f).toInt()
         val scrollWrap = object : ScrollView(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(
@@ -241,30 +143,9 @@ object FloatingGlassContextPopup {
         }
         card.addView(scrollWrap)
 
-        val screenH = dm.heightPixels
-        val lp = FrameLayout.LayoutParams(popupWidth, FrameLayout.LayoutParams.WRAP_CONTENT)
-        var openUpward = false
-        if (anchorView != null) {
-            val loc = IntArray(2)
-            anchorView.getLocationOnScreen(loc)
-            val anchorTop = loc[1]
-            val anchorBottom = loc[1] + anchorView.height
-            val anchorCenterY = (anchorTop + anchorBottom) / 2
-            openUpward = anchorCenterY > (screenH * 0.46f)
-
-            lp.gravity = Gravity.CENTER_HORIZONTAL or if (openUpward) Gravity.BOTTOM else Gravity.TOP
-            if (openUpward) {
-                val safeMinBottom = dp(104f)
-                val safeMaxBottom = (screenH - dp(360f)).coerceAtLeast(safeMinBottom)
-                lp.bottomMargin = (screenH - anchorTop + dp(8f)).coerceIn(safeMinBottom, safeMaxBottom)
-            } else {
-                val safeMinTop = dp(68f)
-                val safeMaxTop = (screenH - dp(400f)).coerceAtLeast(safeMinTop)
-                lp.topMargin = (anchorBottom + dp(8f)).coerceIn(safeMinTop, safeMaxTop)
-            }
-        } else {
-            lp.gravity = Gravity.CENTER
-        }
+        val lp = FrameLayout.LayoutParams(minOf(dp(420f), dm.widthPixels - dp(24f)), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        // Nở ra từ phía hàng vừa nhấn
+        val openUpward = anchorView?.let { a -> IntArray(2).also { a.getLocationOnScreen(it) }[1] + a.height / 2 > dm.heightPixels / 2 } == true
 
         rootOverlay.addView(card, lp)
         dialog.setContentView(rootOverlay)

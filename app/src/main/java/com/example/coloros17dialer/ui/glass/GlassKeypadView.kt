@@ -138,10 +138,10 @@ class GlassKeypadView(
         }
         private val lensBox = RectF()
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (palette.isDark) Color.argb(60, 20, 32, 40) else Color.argb(255, 244, 250, 249)
+            color = if (palette.isDark) Color.argb(40, 20, 32, 40) else Color.argb(90, 244, 250, 249)
             setShadowLayer(9f * d, 0f, 4f * d, if (palette.isDark) Color.argb(110, 2, 8, 14) else Color.argb(70, 56, 92, 130))
         }
-        private val lens: Drawable = lensDrawable(palette, d, (keyHeightPx / d - 10f) / 2f)
+        private val lens: Drawable = lensDrawable(palette, d, (keyHeightPx / d - 10f) / 2f).also { it.callback = this }
 
         private var lit = 0f
         private var grow = 1f
@@ -183,6 +183,8 @@ class GlassKeypadView(
             contentDescription = if (hint == null) name else "$name. $hint"
         }
 
+        override fun verifyDrawable(who: Drawable): Boolean = who === lens || super.verifyDrawable(who)
+
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
             val inset = 5f * d
             lensBox.set(inset, inset, w - inset, h - inset)
@@ -200,6 +202,7 @@ class GlassKeypadView(
                 val r = lensBox.height() / 2
                 canvas.drawRoundRect(lensBox, r, r, shadowPaint)
                 lens.draw(canvas)
+                glint(canvas)
                 canvas.restoreToCount(layer)
             }
             val accent = if (palette.isDark) palette.accentEmerald else palette.accentEmeraldDeep
@@ -221,6 +224,17 @@ class GlassKeypadView(
                 val text = TextUtils.ellipsize(sub, subPaint, width - 14f * d, TextUtils.TruncateAt.END)
                 canvas.drawText(text, 0, text.length, cx, top + numH * 0.86f - subPaint.ascent(), subPaint)
             }
+        }
+
+        private val glintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        /** Vệt sáng cong ở đỉnh giọt kính. */
+        private fun glint(canvas: Canvas) {
+            val w = lensBox.width() * 0.44f
+            val x = lensBox.left + lensBox.width() * 0.17f
+            val y = lensBox.top + lensBox.height() * 0.07f
+            glintPaint.shader = LinearGradient(x, 0f, x + w, 0f, intArrayOf(0x00FFFFFF, if (palette.isDark) 0x8CFFFFFF.toInt() else -1, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(x, y, x + w, y + 4f * d, 2f * d, 2f * d, glintPaint)
         }
 
         private fun lightUp() {
@@ -307,17 +321,12 @@ class GlassKeypadView(
     companion object {
         /** Giọt kính sáng nằm dưới phím đang chạm. */
         fun lensDrawable(palette: UnifiedGlassTokens.Palette, density: Float, radiusDp: Float): Drawable =
-            if (palette.isDark) {
-                LiquidSurfaceDrawable(
-                    Color.argb(104, 214, 226, 232), Color.argb(92, 74, 140, 118),
-                    Color.argb(190, 232, 248, 255), Color.argb(46, 214, 232, 244), radiusDp * density, density, 1.2f
-                )
-            } else {
-                LiquidSurfaceDrawable(
-                    Color.argb(255, 255, 255, 255), Color.argb(255, 210, 242, 229),
-                    Color.argb(255, 255, 255, 255), Color.argb(70, 120, 160, 150), radiusDp * density, density, 0.6f
-                )
-            }
+            LiquidSurfaceDrawable(
+                if (palette.isDark) Color.argb(62, 226, 244, 240) else Color.argb(214, 255, 255, 255),
+                if (palette.isDark) Color.argb(40, 70, 190, 150) else Color.argb(150, 226, 250, 240),
+                Color.WHITE, 0, radiusDp * density, density, 1.2f,
+                LiquidStyle.alpha(palette.accentEmerald, if (palette.isDark) 0.62f else 0.40f), 1.7f, palette.isDark
+            )
 
         /** Chiều cao phím theo màn hình, để màn hình thấp vẫn đủ chỗ cho số và danh sách phía trên. */
         fun keyHeightPx(context: Context): Int {

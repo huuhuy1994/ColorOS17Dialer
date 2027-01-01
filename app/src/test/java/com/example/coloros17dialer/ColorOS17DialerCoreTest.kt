@@ -486,4 +486,36 @@ class ColorOS17DialerCoreTest {
         )
         assertEquals("Số ẩn danh", title("", ConfigSnapshot()))
     }
+
+    private fun at(day: Int, hour: Int, minute: Int): Long = java.util.Calendar.getInstance().apply {
+        clear(); set(2027, java.util.Calendar.JANUARY, day, hour, minute)
+    }.timeInMillis
+
+    @Test
+    fun reminderTimesAlwaysPointToTheNextEveningAndMorning() {
+        val afternoon = com.example.coloros17dialer.ui.glass.ReminderTimes.options(at(5, 14, 30))
+        assertEquals(6, afternoon.size)
+        assertEquals(330, afternoon[4].minutes)
+        assertEquals("lúc 20:00 tối nay", afternoon[4].spoken)
+        assertEquals(1050, afternoon[5].minutes)
+        assertEquals("Mai", afternoon[5].big)
+        val late = com.example.coloros17dialer.ui.glass.ReminderTimes.options(at(5, 21, 0))
+        assertEquals(23 * 60, late[4].minutes)
+        assertEquals("lúc 20:00 ngày mai", late[4].spoken)
+        val early = com.example.coloros17dialer.ui.glass.ReminderTimes.options(at(5, 6, 0))
+        assertEquals("Sáng", early[5].big)
+        assertEquals(120, early[5].minutes)
+    }
+
+    @Test
+    fun callTimesReadNaturallyInVietnamese() {
+        val now = at(5, 14, 30)
+        fun ago(ms: Long) = com.example.coloros17dialer.core.util.CallTimeText.ago(ms, now)
+        assertEquals("Vừa xong", ago(now - 20_000L))
+        assertEquals("3 phút trước", ago(now - 3 * 60_000L))
+        assertEquals("3 giờ trước", ago(at(5, 11, 20)))
+        assertEquals("Hôm nay 0:05", ago(at(5, 0, 5)))
+        assertEquals("Hôm qua 20:14", ago(at(4, 20, 14)))
+        assertEquals("2 ngày trước", ago(at(3, 23, 59)))
+    }
 }

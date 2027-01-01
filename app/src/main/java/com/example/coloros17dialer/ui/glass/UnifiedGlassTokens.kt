@@ -144,7 +144,7 @@ object UnifiedGlassTokens {
         return if (dark) {
             val topA = (60f + opNorm * 182f + acrylicBoost).roundToInt().coerceIn(92, 238)
             val botA = (52f + opNorm * 160f + acrylicBoost).roundToInt().coerceIn(84, 224)
-            val dockA = (opNorm * 228f + acrylicBoost).roundToInt().coerceIn(145, 246)
+            val dockA = (opNorm * 118f + acrylicBoost).roundToInt().coerceIn(60, 190)
             Palette(
                 isDark = true,
                 bgTop = Color.parseColor("#0A1219"),
@@ -152,8 +152,8 @@ object UnifiedGlassTokens {
                 bgBottom = Color.parseColor("#0B121B"),
                 bloomPrimary = Color.argb(82, 28, 185, 138),   // Luminous emerald-teal silk aura
                 bloomSecondary = Color.argb(66, 46, 98, 158),  // Deep sapphire-slate depth glow
-                surfaceTop = Color.argb((topA * 0.86f).roundToInt(), 46, 60, 68),
-                surfaceBottom = Color.argb((botA * 0.86f).roundToInt(), 32, 44, 51),
+                surfaceTop = Color.argb((topA * 0.34f).roundToInt(), 96, 122, 138),
+                surfaceBottom = Color.argb((botA * 0.44f).roundToInt(), 24, 38, 50),
                 topRimBright = Color.argb(122, 218, 242, 255),
                 bottomRimSoft = Color.argb(20, 214, 232, 244),
                 dockTop = Color.argb(dockA, 48, 60, 68),
@@ -177,9 +177,9 @@ object UnifiedGlassTokens {
                 )
             }
         } else {
-            val topA = (opNorm * 235f + acrylicBoost).roundToInt().coerceIn(150, 250)
-            val botA = (opNorm * 215f + acrylicBoost).roundToInt().coerceIn(135, 242)
-            val dockA = (opNorm * 244f + acrylicBoost).roundToInt().coerceIn(180, 252)
+            val topA = (opNorm * 172f + acrylicBoost).roundToInt().coerceIn(84, 220)
+            val botA = (opNorm * 128f + acrylicBoost).roundToInt().coerceIn(72, 200)
+            val dockA = (opNorm * 168f + acrylicBoost).roundToInt().coerceIn(96, 220)
             Palette(
                 isDark = false,
                 bgTop = Color.parseColor("#EDF4F9"),
@@ -230,14 +230,25 @@ object UnifiedGlassTokens {
         CallerTrustLevel.SCAM_BLOCKED -> palette.accentCoral
     }
 
-    fun screenBackdrop(palette: Palette, ambientTint: Int? = null): Drawable =
-        SilkAuroraBackdropDrawable(palette, ambientTint)
+    /** Nền của cả màn hình: lụa xanh và ba dải sáng uốn lượn để kính có cái mà bẻ cong. */
+    fun screenBackdrop(palette: Palette, ambientTint: Int? = null, variant: Int = 0): LiquidSceneDrawable =
+        LiquidSceneDrawable(SilkAuroraBackdropDrawable(palette, ambientTint), ribbons(palette, ambientTint, variant))
 
-    fun keypadSheetSurface(
-        palette: Palette,
-        density: Float,
-        topRadiusDp: Float = 28f
-    ): Drawable = KeypadSheetGlassDrawable(palette, density, topRadiusDp)
+    private fun ribbons(palette: Palette, tint: Int?, variant: Int): LiquidRibbons {
+        fun c(s: String) = Color.parseColor(s)
+        // Cảnh báo: dải sáng ngả đỏ hoặc vàng theo màu của mức rủi ro, còn lại giữ xanh của ứng dụng
+        val warm = tint != null && Color.red(tint) > Color.green(tint) && Color.red(tint) > Color.blue(tint)
+        return when {
+            warm && palette.isDark -> LiquidRibbons(true, LiquidStyle.mix(tint!!, Color.BLACK, 0.28f), c("#74305A"), c("#3A2450"), 1f, variant)
+            warm -> LiquidRibbons(false, LiquidStyle.mix(tint!!, Color.WHITE, 0.55f), c("#F3C4D2"), c("#D9C9F5"), 1f, variant)
+            palette.isDark -> LiquidRibbons(true, c("#12A37C"), c("#2A6FB8"), c("#0E5E6E"), 1f, variant)
+            else -> LiquidRibbons(false, c("#8FE6C4"), c("#A9CCFF"), c("#7FD8E0"), 1f, variant)
+        }
+    }
+
+    /** Đặt nền cho một màn hình và cho mọi tấm kính trong cửa sổ đó bẻ cong nền này. */
+    fun attachScreen(view: View, palette: Palette, ambientTint: Int? = null, variant: Int = 0) =
+        LiquidScene.attach(view, screenBackdrop(palette, ambientTint, variant))
 
     fun glassCard(
         palette: Palette,
@@ -258,10 +269,18 @@ object UnifiedGlassTokens {
     )
 
     /** Mặt bảng trượt và hộp nổi: lớp lót gần đặc bên dưới mặt kính, để chữ phía sau không lẫn vào dù người dùng chỉnh kính trong tới đâu. */
-/** Nền của một hàng trong danh sách liền khối. */
+    /** Màu hắt ở mép dưới kính. */
+    fun glowOf(palette: Palette): Int = LiquidStyle.alpha(palette.accentEmerald, if (palette.isDark) 0.30f else 0.22f)
+
+    private fun mid(p: Palette): Int = Color.argb(
+        (Color.alpha(p.surfaceTop) + Color.alpha(p.surfaceBottom)) / 2, (Color.red(p.surfaceTop) + Color.red(p.surfaceBottom)) / 2,
+        (Color.green(p.surfaceTop) + Color.green(p.surfaceBottom)) / 2, (Color.blue(p.surfaceTop) + Color.blue(p.surfaceBottom)) / 2
+    )
+
+    /** Nền của một hàng trong danh sách liền khối. */
     fun groupRow(palette: Palette, density: Float, first: Boolean, last: Boolean): Drawable {
-        val face = if (palette.isDark) LiquidGroupDrawable(Color.argb(26, 255, 255, 255), Color.argb(88, 255, 255, 255), Color.argb(16, 255, 255, 255), Color.argb(26, 255, 255, 255), 26f * density, density, first, last, 73f * density)
-        else LiquidGroupDrawable(Color.argb(150, 255, 255, 255), Color.argb(255, 255, 255, 255), Color.argb(46, 120, 146, 180), Color.argb(26, 20, 40, 70), 26f * density, density, first, last, 73f * density)
+        val face = if (palette.isDark) LiquidGroupDrawable(mid(palette), Color.argb(88, 255, 255, 255), glowOf(palette), Color.argb(34, 255, 255, 255), 26f * density, density, first, last, 73f * density)
+        else LiquidGroupDrawable(mid(palette), Color.argb(255, 255, 255, 255), glowOf(palette), Color.argb(26, 20, 40, 70), 26f * density, density, first, last, 73f * density)
         val press = android.content.res.ColorStateList.valueOf(if (palette.isDark) Color.argb(38, 255, 255, 255) else Color.argb(24, 10, 30, 60))
         val mask = LiquidGroupDrawable(Color.WHITE, 0, 0, 0, 26f * density, density, first, last)
         return android.graphics.drawable.RippleDrawable(press, face, mask)
@@ -271,7 +290,7 @@ object UnifiedGlassTokens {
         arrayOf(
             android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = radiusDp * density
-                setColor(if (palette.isDark) Color.argb(226, 26, 36, 43) else Color.argb(232, 244, 248, 253))
+                setColor(if (palette.isDark) Color.argb(168, 16, 28, 36) else Color.argb(176, 244, 250, 253))
             },
             glassCard(palette, density, radiusDp)
         )
@@ -456,7 +475,8 @@ class LiquidGlassSurfaceDrawable(
             fun soft(c: Int) = LiquidStyle.alpha(c, Color.alpha(c) / 255f * rimStrength)
             val bright = tint?.let { LiquidStyle.alpha(LiquidStyle.mix(it, Color.WHITE, 0.45f), 0.62f) } ?: palette.topRimBright
             val dim = tint?.let { LiquidStyle.alpha(it, 0.22f) } ?: palette.bottomRimSoft
-            return LiquidSurfaceDrawable(top, bottom, soft(bright), soft(dim), radiusDp * density, density, if (palette.isDark) 1f else 0.5f)
+            val glow = tint?.let { LiquidStyle.alpha(it, if (palette.isDark) 0.42f else 0.26f) } ?: UnifiedGlassTokens.glowOf(palette)
+            return LiquidSurfaceDrawable(top, bottom, soft(bright), soft(dim), radiusDp * density, density, rimStrength, glow, 1f, palette.isDark)
         }
     }
 }
@@ -476,76 +496,12 @@ class LuminousPillDrawable(
 
 /** Chuyển tiếp mọi lệnh vẽ tới [inner]. Có sẵn trong Android nhưng chỉ nhận drawable lồng nhau từ XML ở bản cũ. */
 open class DrawableWrapperCompat(private val inner: Drawable) : Drawable() {
+    init { (inner as? LiquidSurfaceDrawable)?.owner = this }
     override fun onBoundsChange(bounds: Rect) { inner.bounds = bounds }
     override fun draw(canvas: Canvas) = inner.draw(canvas)
     override fun getOutline(outline: android.graphics.Outline) = inner.getOutline(outline)
     override fun setAlpha(alpha: Int) { inner.alpha = alpha }
     override fun setColorFilter(colorFilter: ColorFilter?) { inner.colorFilter = colorFilter }
-    @Deprecated("Deprecated in Java")
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-}
-
-/**
- * Translucent Smoked Liquid Glass Keypad Sheet with 28dp rounded top corners,
- * subtle inner frost veil, and top specular rim highlight.
- */
-class KeypadSheetGlassDrawable(
-    private val palette: UnifiedGlassTokens.Palette,
-    private val density: Float,
-    private val topRadiusDp: Float = 28f
-) : Drawable() {
-
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = (1.25f * density).coerceAtLeast(1.4f)
-    }
-    private val path = android.graphics.Path()
-    private val rect = RectF()
-    private val rPx = topRadiusDp * density
-    private val radii = floatArrayOf(rPx, rPx, rPx, rPx, 0f, 0f, 0f, 0f)
-
-    override fun onBoundsChange(bounds: Rect) {
-        super.onBoundsChange(bounds)
-        val inset = rimPaint.strokeWidth * 0.5f
-        rect.set(
-            bounds.left + inset,
-            bounds.top + inset,
-            bounds.right - inset,
-            bounds.bottom.toFloat()
-        )
-        path.reset()
-        path.addRoundRect(rect, radii, android.graphics.Path.Direction.CW)
-
-        val topCol = if (palette.isDark) Color.argb(168, 40, 52, 60) else Color.argb(242, 246, 250, 255)
-        val midCol = if (palette.isDark) Color.argb(182, 30, 42, 49) else Color.argb(246, 236, 243, 252)
-        val botCol = if (palette.isDark) Color.argb(198, 22, 32, 39) else Color.argb(252, 228, 237, 249)
-
-        fillPaint.shader = LinearGradient(
-            0f, rect.top, 0f, rect.bottom,
-            intArrayOf(topCol, midCol, botCol),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        rimPaint.shader = LinearGradient(
-            0f, rect.top, 0f, rect.top + 48f * density,
-            intArrayOf(
-                if (palette.isDark) Color.argb(145, 215, 242, 255) else Color.argb(235, 255, 255, 255),
-                Color.TRANSPARENT
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
-    }
-
-    override fun draw(canvas: Canvas) {
-        if (rect.isEmpty) return
-        canvas.drawPath(path, fillPaint)
-        canvas.drawPath(path, rimPaint)
-    }
-
-    override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha }
-    override fun setColorFilter(colorFilter: ColorFilter?) { fillPaint.colorFilter = colorFilter }
     @Deprecated("Deprecated in Java")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
