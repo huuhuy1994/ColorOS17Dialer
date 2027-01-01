@@ -119,6 +119,7 @@ class MainDialerActivity : AppCompatActivity() {
         const val ACTION_OPEN_KEYPAD = "com.example.coloros17dialer.ACTION_OPEN_KEYPAD"
         const val ACTION_OPEN_MISSED = "com.example.coloros17dialer.ACTION_OPEN_MISSED"
         const val ACTION_OPEN_CONTACTS = "com.example.coloros17dialer.ACTION_OPEN_CONTACTS"
+        const val EXTRA_SEARCH = "tim"
         const val ACTION_OPEN_SHIELD = "com.example.coloros17dialer.ACTION_OPEN_SHIELD"
         const val ACTION_TOGGLE_FOCUS = "com.example.coloros17dialer.ACTION_TOGGLE_FOCUS"
         const val ACTION_AUTO_REDIAL_PROMPT = "com.example.coloros17dialer.ACTION_AUTO_REDIAL_PROMPT"
@@ -159,6 +160,7 @@ class MainDialerActivity : AppCompatActivity() {
     // Persistent 3 Tab Pages (0 = Cuộc gọi, 1 = Danh bạ, 2 = Khiên AI)
     private val tabPages = arrayOfNulls<View>(4)
     private var builtSettingsPage: View? = null
+    private val pageSearch = HashMap<String, (Boolean) -> Unit>()
     private var favoritesStrip: LinearLayout? = null
     private var favoritesScroller: View? = null
     private var shieldRing: ShieldRingView? = null
@@ -601,6 +603,8 @@ class MainDialerActivity : AppCompatActivity() {
             ACTION_OPEN_CONTACTS -> {
                 closeKeypadIfOpen()
                 openTab(1)
+                // Từ ô "Tìm hoặc gọi" của tiện ích màn hình chính
+                if (i.getBooleanExtra(EXTRA_SEARCH, false)) window.decorView.postDelayed({ pageSearch["Danh bạ"]?.invoke(true) }, 420L)
                 return false
             }
             ACTION_OPEN_SHIELD -> {
@@ -1464,6 +1468,7 @@ class MainDialerActivity : AppCompatActivity() {
                 ime?.hideSoftInputFromWindow(edit.windowToken, 0)
             }
         }
+        pageSearch[title] = ::search
         titleRow.addView(TextView(this).apply {
             text = title
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 33f)
