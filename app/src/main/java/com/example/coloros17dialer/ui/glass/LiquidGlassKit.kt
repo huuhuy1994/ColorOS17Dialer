@@ -94,18 +94,18 @@ class LiquidStyle(
     val rimBright: Int,
     val rimDim: Int,
     val shadow: Int,
-    val blurDp: Float = 9f
+    val blurDp: Float = 11f
 ) {
     companion object {
         fun of(dark: Boolean, accent: Int, content: Int = if (dark) Color.WHITE else 0xFF1B2430.toInt(), hue: Int? = null): LiquidStyle {
             val base = if (dark) 0xFF45484D.toInt() else Color.WHITE
             val tinted = hue?.let { mix(base, it, if (dark) 0.22f else 0.06f) } ?: base
             return if (dark) LiquidStyle(
-                surface = alpha(tinted, 0.46f), surfaceSolid = alpha(mix(tinted, Color.BLACK, 0.34f), 0.97f),
+                surface = alpha(tinted, 0.55f), surfaceSolid = alpha(mix(tinted, Color.BLACK, 0.34f), 0.97f),
                 content = content, accent = accent, pill = alpha(Color.WHITE, 0.17f),
                 rimBright = alpha(Color.WHITE, 0.46f), rimDim = alpha(Color.WHITE, 0.07f), shadow = alpha(Color.BLACK, 0.34f)
             ) else LiquidStyle(
-                surface = alpha(tinted, 0.58f), surfaceSolid = alpha(tinted, 0.97f),
+                surface = alpha(tinted, 0.66f), surfaceSolid = alpha(tinted, 0.97f),
                 content = content, accent = accent, pill = alpha(0xFF10203A.toInt(), 0.085f),
                 rimBright = alpha(Color.WHITE, 0.95f), rimDim = alpha(0xFF8FA3C0.toInt(), 0.22f), shadow = alpha(0xFF1E3458.toInt(), 0.22f)
             )
@@ -142,7 +142,7 @@ internal class LiquidSpring(private val stiffness: Float, private val damping: F
 }
 
 @RequiresApi(33)
-private object LiquidLens {
+internal object LiquidLens {
     private const val SRC = """
         uniform shader content;
         uniform float4 box;
@@ -624,7 +624,7 @@ class LiquidDockView @JvmOverloads constructor(context: Context, attrs: Attribut
         rec.save(); rec.scale(k, k, cx, cy); drawTabs(rec, true); rec.restore()
         n.endRecording()
         val box = RectF(lens).apply { offset(-l.toFloat(), -t.toFloat()) }
-        n.setRenderEffect(LiquidLens.effect(box, lr, 9f * d * p, 8f * d * p, 1f))
+        n.setRenderEffect(LiquidLens.effect(box, lr, 7f * d * p, 6f * d * p, 1f))
         canvas.drawRenderNode(n)
     }
 
