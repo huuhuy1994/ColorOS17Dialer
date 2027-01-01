@@ -19,7 +19,7 @@ import android.widget.LinearLayout
 import kotlin.math.max
 
 /**
- * Lưới ô kính: con mang [HALF] chiếm nửa hàng, còn lại chiếm cả hàng. Ô lẻ cuối hàng tự giãn ra hết chiều ngang.
+ * Lưới ô kính: con được [setHalf] chiếm nửa hàng, còn lại chiếm cả hàng. Ô lẻ cuối hàng tự giãn ra hết chiều ngang.
  * Kế thừa LinearLayout dọc nên mã cũ thêm con như thường; chỉ cách xếp là khác.
  */
 class BentoLayout @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : LinearLayout(context, attrs) {
@@ -27,7 +27,7 @@ class BentoLayout @JvmOverloads constructor(context: Context, attrs: AttributeSe
 
     init { orientation = VERTICAL }
 
-    private fun half(v: View) = v.getTag(KEY) == HALF
+    private fun half(v: View) = v in halves
     private class Cell(val v: View, val x: Int, val y: Int, val w: Int, val h: Int)
     private val cells = ArrayList<Cell>()
 
@@ -77,9 +77,9 @@ class BentoLayout @JvmOverloads constructor(context: Context, attrs: AttributeSe
     }
 
     companion object {
-        private val KEY = android.R.id.content
-        const val HALF = "liquid-half"
-        fun setHalf(v: View, on: Boolean) { v.setTag(KEY, if (on) HALF else null); v.requestLayout() }
+        private val halves: MutableSet<View> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
+        /** Ô này chiếm nửa hàng hay cả hàng. */
+        fun setHalf(v: View, on: Boolean) { if (on) halves.add(v) else halves.remove(v); v.requestLayout() }
     }
 }
 
