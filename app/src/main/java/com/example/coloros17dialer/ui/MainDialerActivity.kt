@@ -93,6 +93,8 @@ import com.example.coloros17dialer.ui.glass.ShieldRingView
 import com.example.coloros17dialer.ui.glass.AlphabetIndexView
 import com.example.coloros17dialer.ui.glass.FloatingGlassContextPopup
 import com.example.coloros17dialer.ui.glass.FloatingGlassDockView
+import com.example.coloros17dialer.ui.glass.LiquidBackdrop
+import com.example.coloros17dialer.ui.glass.LiquidPane
 import com.example.coloros17dialer.widget.SlateGlassDialerWidgetProvider
 import com.example.coloros17dialer.ui.glass.LiquidGlassBottomSheet
 import com.example.coloros17dialer.ui.glass.LiquidGlassSlider
@@ -137,6 +139,8 @@ class MainDialerActivity : AppCompatActivity() {
     private lateinit var dynamicCapsuleText: TextView
     private lateinit var dynamicCapsuleIcon: ImageView
     private lateinit var pageHost: FrameLayout
+    /** Mọi thứ nằm sau dock kính: dock khúc xạ trực tiếp nội dung của khung này. */
+    private lateinit var glassStage: LiquidBackdrop
     private lateinit var bottomFadeScrim: View
 
     // Sliding 120Hz Keypad Drawer + Scrim + Morphing Floating Pill Dock
@@ -737,9 +741,15 @@ class MainDialerActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = !palette.isDark
         }
 
-        rootFrame = FrameLayout(this).apply {
+        rootFrame = FrameLayout(this).apply { clipChildren = false }
+        glassStage = LiquidBackdrop(this).apply {
             background = UnifiedGlassTokens.screenBackdrop(palette)
         }
+        rootFrame.addView(
+            glassStage,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        val liquid = UnifiedGlassTokens.liquidStyle(palette)
 
         // 1. Top Dynamic Liquid Glass Capsule (Pinned cleanly below status bar)
         topCapsuleHost = FrameLayout(this).apply {
@@ -753,8 +763,6 @@ class MainDialerActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14f), 0, dp(14f), 0)
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 17f, isCapsuleDock = true)
-            elevation = dpf(4f)
         }
         dynamicCapsuleIcon = vecIcon(R.drawable.ic_shield_filled, 14f, palette.accentEmerald).apply {
             (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(7f)
@@ -766,8 +774,13 @@ class MainDialerActivity : AppCompatActivity() {
         }
         dynamicCapsuleView.addView(dynamicCapsuleIcon)
         dynamicCapsuleView.addView(dynamicCapsuleText)
+        val capsulePane = LiquidPane(this).apply {
+            setStyle(liquid)
+            source = glassStage
+            addView(dynamicCapsuleView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
         topCapsuleHost.addView(
-            dynamicCapsuleView,
+            capsulePane,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(32f), Gravity.CENTER)
         )
 
@@ -825,7 +838,7 @@ class MainDialerActivity : AppCompatActivity() {
         bottomDockRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            elevation = dpf(16f)
+            clipChildren = false
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 dp(62f),
@@ -847,6 +860,7 @@ class MainDialerActivity : AppCompatActivity() {
             context = this,
             palette = palette,
             tabs = tabs,
+            backdrop = glassStage,
             initialTab = currentTab,
             onTabReselected = {
                 triggerHaptic()
@@ -868,17 +882,11 @@ class MainDialerActivity : AppCompatActivity() {
             }
         }
 
-        dialpadTriggerBtn = FrameLayout(this).apply {
+        dialpadTriggerBtn = LiquidPane(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(62f), dp(62f))
-            background = UnifiedGlassTokens.glassCard(
-                palette = palette,
-                density = d,
-                radiusDp = 31f,
-                tintColor = null,
-                tintStrength = 0f,
-                isCapsuleDock = true
-            )
-            elevation = dpf(12f)
+            setStyle(liquid)
+            source = glassStage
+            contentDescription = "Mở bàn phím số"
             setOnClickListener {
                 triggerHaptic()
                 if (currentTab != 0) {
@@ -975,7 +983,7 @@ class MainDialerActivity : AppCompatActivity() {
         autoRedialTv = rTv
         autoRedialActionBtn = rStartBtn
 
-        rootFrame.addView(pageHost)
+        glassStage.addView(pageHost)
         bottomFadeScrim = View(this).apply {
             isClickable = false
             background = android.graphics.drawable.GradientDrawable(
@@ -983,7 +991,7 @@ class MainDialerActivity : AppCompatActivity() {
                 intArrayOf(
                     Color.TRANSPARENT,
                     Color.argb(
-                        225,
+                        170,
                         Color.red(palette.bgBottom),
                         Color.green(palette.bgBottom),
                         Color.blue(palette.bgBottom)
@@ -991,7 +999,7 @@ class MainDialerActivity : AppCompatActivity() {
                 )
             )
         }
-        rootFrame.addView(
+        glassStage.addView(
             bottomFadeScrim,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -999,10 +1007,10 @@ class MainDialerActivity : AppCompatActivity() {
                 Gravity.BOTTOM
             )
         )
-        rootFrame.addView(keypadScrimView)
+        glassStage.addView(keypadScrimView)
+        glassStage.addView(redialCard)
+        glassStage.addView(keypadDrawerSheet)
         rootFrame.addView(topCapsuleHost)
-        rootFrame.addView(redialCard)
-        rootFrame.addView(keypadDrawerSheet)
         rootFrame.addView(bottomDockRow)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
@@ -1305,13 +1313,11 @@ class MainDialerActivity : AppCompatActivity() {
 
     private fun rebuildKeypadDrawerOnly() {
         val wasOpen = isKeypadOpen
-        rootFrame.removeView(keypadDrawerSheet)
+        glassStage.removeView(keypadDrawerSheet)
         keypadDrawerSheet = buildSlidingKeypadDrawer(resources.displayMetrics.density)
         keypadDrawerSheet.setPadding(dp(16f), dp(10f), dp(16f), insetBottomPx + dp(84f))
         keypadDrawerSheet.visibility = if (wasOpen) View.VISIBLE else View.GONE
-        // Insert right below bottomDockRow
-        val dockIdx = rootFrame.indexOfChild(bottomDockRow).coerceAtLeast(0)
-        rootFrame.addView(keypadDrawerSheet, dockIdx)
+        glassStage.addView(keypadDrawerSheet)
         keypadRefreshFn?.invoke()
     }
 

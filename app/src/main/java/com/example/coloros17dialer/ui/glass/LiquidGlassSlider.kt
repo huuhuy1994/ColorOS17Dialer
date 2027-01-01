@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.view.MotionEvent
@@ -14,10 +13,7 @@ import android.view.View
 import kotlin.math.roundToInt
 
 /**
- * Custom ColorOS 17 + iOS 27 Liquid Glass Slider:
- * - Translucent smoked slate glass track with crisp hairline specular rim
- * - Luminous Cobalt-Blue active fill bar
- * - Floating frosted-white circular glass thumb with subtle glow & drop shadow
+ * Thanh trượt kính lỏng: núm dạng viên thuốc, khi kéo thì nở ra và trong suốt để nhìn thấy rãnh màu bên dưới, như giọt kính trên dock.
  */
 class LiquidGlassSlider(
     context: Context,
@@ -45,7 +41,6 @@ class LiquidGlassSlider(
         strokeWidth = 1f * d
     }
     private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(75, 0, 0, 0)
     }
@@ -61,6 +56,26 @@ class LiquidGlassSlider(
     private val trackRect = RectF()
     private val activeRect = RectF()
     private var isDragging = false
+        set(v) { field = v; press.target = if (v) 1f else 0f; if (LiquidEnv.reduceMotion) press.snap(press.target) else if (!animating) { animating = true; postOnAnimation(frame) } }
+    private val thumbRect = RectF()
+    private val press = LiquidSpring(520f, 0.62f)
+    private var lastFrame = 0L
+    private var animating = false
+    private val frame = object : Runnable {
+        override fun run() {
+            val now = System.nanoTime()
+            press.step(if (lastFrame == 0L) 0.008f else ((now - lastFrame) / 1e9f).coerceIn(0.001f, 0.034f))
+            lastFrame = now
+            invalidate()
+            if (press.resting(0.002f)) { press.snap(press.target); animating = false; lastFrame = 0L } else postOnAnimation(this)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(frame)
+        animating = false; lastFrame = 0L
+        super.onDetachedFromWindow()
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
@@ -71,7 +86,6 @@ class LiquidGlassSlider(
         val w = width.toFloat().coerceAtLeast(1f)
         val h = height.toFloat()
         val cy = h * 0.5f
-        val thumbR = (if (isDragging) 11.5f else 10f) * d
         val padX = 13f * d
         val trackH = 6f * d
         val trackR = trackH * 0.5f
@@ -95,16 +109,25 @@ class LiquidGlassSlider(
         )
         canvas.drawRoundRect(activeRect, trackR, trackR, activePaint)
 
-        glowPaint.shader = RadialGradient(
-            thumbCx, cy, thumbR * 1.9f,
-            Color.argb(if (isDragging) 110 else 65, 59, 130, 246),
-            Color.TRANSPARENT,
-            Shader.TileMode.CLAMP
+        val p = press.value.coerceIn(0f, 1.15f)
+        val tw = (26f + 12f * p) * d / 2
+        val th = (18f + 11f * p) * d / 2
+        val x = thumbCx.coerceIn(tw, (w - tw).coerceAtLeast(tw))
+        thumbRect.set(x - tw, cy - th, x + tw, cy + th)
+        if (p < 0.9f) {
+            shadowPaint.alpha = (70 * (1f - p.coerceAtMost(1f))).toInt()
+            thumbRect.offset(0f, 1.3f * d); canvas.drawRoundRect(thumbRect, th, th, shadowPaint); thumbRect.offset(0f, -1.3f * d)
+        }
+        thumbPaint.color = Color.argb((255 * (1f - 0.80f * p.coerceAtMost(1f))).toInt(), 255, 255, 255)
+        canvas.drawRoundRect(thumbRect, th, th, thumbPaint)
+        val q = p.coerceAtMost(1f)
+        thumbRimPaint.shader = LinearGradient(
+            thumbRect.left, thumbRect.top, thumbRect.right, thumbRect.bottom,
+            intArrayOf(Color.argb((60 + 185 * q).toInt(), 255, 255, 255), Color.argb((40 + 20 * q).toInt(), 190, 210, 235), Color.argb((60 + 140 * q).toInt(), 255, 255, 255)),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
         )
-        canvas.drawCircle(thumbCx, cy, thumbR * 1.9f, glowPaint)
-        canvas.drawCircle(thumbCx, cy + 1.4f * d, thumbR, shadowPaint)
-        canvas.drawCircle(thumbCx, cy, thumbR, thumbPaint)
-        canvas.drawCircle(thumbCx, cy, thumbR - 0.5f * d, thumbRimPaint)
+        thumbRect.inset(0.55f * d, 0.55f * d)
+        canvas.drawRoundRect(thumbRect, th, th, thumbRimPaint)
     }
 
     @SuppressLint("ClickableViewAccessibility")
