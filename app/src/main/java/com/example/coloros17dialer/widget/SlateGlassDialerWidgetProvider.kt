@@ -50,7 +50,10 @@ class SlateGlassDialerWidgetProvider : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) = refreshAllWidgets(context)
 
     /** Một ô trên hàng đầu: một người, hoặc lối tắt khi chưa đủ người. */
-    private class Slot(val name: String, val icon: Int, val intent: Intent)
+    private class Slot(val name: String, val icon: Int, val intent: Intent) {
+        /** Tên dài thì chỉ giữ tên gọi, tức chữ cuối trong tên người Việt. */
+        val short: String get() = name.trim().let { if (it.length <= 11) it else it.substringAfterLast(' ') }
+    }
 
     companion object {
         const val ACTION_TOGGLE_FOCUS = "com.example.coloros17dialer.WIDGET_TOGGLE_FOCUS"
@@ -85,10 +88,14 @@ class SlateGlassDialerWidgetProvider : AppWidgetProvider() {
                 if (s.icon == 0) v.setTextViewText(letters[i], s.name.trim().take(1).uppercase()) else v.setImageViewResource(icons[i], s.icon)
                 v.setViewVisibility(letters[i], if (s.icon == 0) View.VISIBLE else View.GONE)
                 v.setViewVisibility(icons[i], if (s.icon == 0) View.GONE else View.VISIBLE)
-                if (tall) v.setTextViewText(names[i], s.name)
+                if (tall) v.setTextViewText(names[i], s.short)
                 v.setContentDescription(boxes[i], if (s.icon == 0) "Gọi ${s.name}" else s.name)
                 v.setOnClickPendingIntent(boxes[i], activity(context, 5100 + i, s.intent))
             }
+            // Khung hẹp: bớt một người và bỏ chữ trong ô tìm để không chồng lên nhau
+            val narrow = w < 250
+            v.setViewVisibility(boxes[3], if (narrow) View.GONE else View.VISIBLE)
+            if (tall) v.setViewVisibility(R.id.widget_search_text, if (narrow) View.GONE else View.VISIBLE)
             v.setOnClickPendingIntent(R.id.widget_btn_keypad, activity(context, 5300, open(context, MainDialerActivity.ACTION_OPEN_KEYPAD)))
             if (tall) {
                 v.setOnClickPendingIntent(R.id.widget_search, activity(context, 5301, open(context, MainDialerActivity.ACTION_OPEN_CONTACTS).putExtra(MainDialerActivity.EXTRA_SEARCH, true)))
@@ -116,7 +123,7 @@ class SlateGlassDialerWidgetProvider : AppWidgetProvider() {
 
         /** Gọi nhanh trước, rồi danh bạ yêu thích, còn thiếu thì thêm lối tắt. */
         private fun slots(context: Context): List<Slot> {
-            fun call(name: String, number: String) = Slot(name.trim().substringAfterLast(' ').ifBlank { name }, 0, open(context, Intent.ACTION_DIAL).setData(Uri.fromParts("tel", number, null)))
+            fun call(name: String, number: String) = Slot(name, 0, open(context, Intent.ACTION_DIAL).setData(Uri.fromParts("tel", number, null)))
             val people = LinkedHashMap<String, Slot>()
             DialerPrefs(context).getAllSpeedDials().values.forEach { people.getOrPut(it.normalizedNumber.takeLast(9)) { call(it.name, it.normalizedNumber) } }
             if (people.size < 4 && context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) try {

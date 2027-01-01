@@ -26,7 +26,7 @@ try:
     tap("Chế độ tập trung",need=False) or tap("Bật chế độ tập trung",need=False); time.sleep(1)
     sh(f"am start -S -n {PKG}/.widget.WidgetThu"); time.sleep(4); shot("w_2_taptrung")
     tap("Tìm hoặc gọi",wait=5); shot("w_3_tim"); crash("tìm")
-    sh(f"am start -S -n {PKG}/.widget.WidgetThu"); time.sleep(4); tap("Gọi Nguyễn",wait=4,need=False); shot("w_4_goi"); crash("gọi")
+    sh(f"am start -S -n {PKG}/.widget.WidgetThu"); time.sleep(4); tap("Gọi An",wait=4,need=False); shot("w_4_goi"); crash("gọi")
     sh(f"am start -S -n {PKG}/.widget.WidgetThu"); time.sleep(4); tap("Bàn phím",True,wait=4,need=False); shot("w_5_phim"); crash("phím")
 except Exception: bad(traceback.format_exc())
 finish()
