@@ -31,6 +31,6 @@ try:
         sh("input keyevent 4"); time.sleep(1); tap("Tìm kiếm",True,wait=1.5); sh("input text Chi"); shot(f"{tag}_a_tim",1.2); tap("Xong",True); 
         tap("Cài đặt",True,wait=1.5); tap("Tự cập nhật",True,wait=1.2); shot(f"{tag}_b_capnhat"); tap("Tự cập nhật",True,wait=1); tap("7 Cử chỉ cảm biến thông minh",True,wait=1.5); shot(f"{tag}_c_cuchi"); crash("ô cài đặt")
         sh("input swipe 500 700 500 1700 200"); time.sleep(.6); tap("Tìm cài đặt",wait=1); sh("input text rung"); shot(f"{tag}_d_timcaidat",1.5); sh("input keyevent 4"); crash("tìm cài đặt"); tap("Gần đây",True)
-        adb("emu","gsm","call","0912348412"); time.sleep(5); shot(f"{tag}_e_goiden"); sh("input keyevent 5"); time.sleep(4); shot(f"{tag}_f_danggoi".replace(" ","")); crash("cuộc gọi"); adb("emu","gsm","cancel","0912348412"); time.sleep(4); shot(f"{tag}_g_ketthuc"); sh("input keyevent 4"); time.sleep(1)
+        adb("emu","gsm","call","0912348412"); time.sleep(5); shot(f"{tag}_e_goiden"); sh("input keyevent 5"); time.sleep(4); shot(f"{tag}_f_danggoi".replace(" ","")); tap("Đang gọi",wait=3,need=False); shot(f"{tag}_f2_manhinhgoi"); crash("cuộc gọi"); adb("emu","gsm","cancel","0912348412"); time.sleep(4); shot(f"{tag}_g_ketthuc"); sh("input keyevent 4"); time.sleep(1)
 except Exception: bad(traceback.format_exc())
 finish()

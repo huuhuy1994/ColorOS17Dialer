@@ -148,7 +148,7 @@ class CallLogAdapter(
         val initialTv = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(if (palette.isDark) Color.WHITE else palette.accentEmeraldDeep)
             gravity = Gravity.CENTER
             visibility = View.GONE
         }
@@ -494,7 +494,7 @@ class ContactsAdapter(
         val avatarTv = TextView(context).apply {
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTextColor(Color.WHITE)
+            setTextColor(if (palette.isDark) Color.WHITE else palette.accentEmeraldDeep)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(dp(46f), dp(46f)).apply { marginEnd = dp(13f) }
         }

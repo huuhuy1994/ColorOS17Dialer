@@ -3003,7 +3003,7 @@ class MainDialerActivity : AppCompatActivity() {
         col.addView(statsCard)
         col.addView(buildRecentBlockedCard(d))
 
-        col.addView(buildGlassToggleCard(
+        col.addView(buildToggleTile(
             iconRes = R.drawable.ic_shield_check,
             title = "Tự động chặn số lừa đảo",
             subtitle = "Phân tích offline <5ms và chặn trước khi đổ chuông",
@@ -3014,7 +3014,7 @@ class MainDialerActivity : AppCompatActivity() {
             refreshShieldStats()
         })
 
-        col.addView(buildGlassToggleCard(
+        col.addView(buildToggleTile(
             iconRes = R.drawable.ic_status_verified,
             title = "Nhận diện cuộc gọi shipper / ngân hàng",
             subtitle = "Hiển thị nhãn xanh xác minh cho 46+ đơn vị uy tín VN",
@@ -3024,14 +3024,14 @@ class MainDialerActivity : AppCompatActivity() {
             refreshDataAsync()
         })
 
-        col.addView(buildGlassToggleCard(
+        col.addView(buildToggleTile(
             iconRes = R.drawable.ic_tag_label,
             title = "Gắn nhãn cuộc gọi sau kết thúc",
             subtitle = "Hiện thẻ kính nổi gắn nhãn 1 chạm cho số lạ",
             checked = prefs.postCallTagEnabled
         ) { prefs.postCallTagEnabled = it })
 
-        col.addView(buildGlassToggleCard(
+        col.addView(buildToggleTile(
             iconRes = R.drawable.ic_sync_system,
             title = "Đồng bộ danh sách chặn hệ thống",
             subtitle = "Liên kết 2 chiều với kho số chặn gốc của máy ColorOS",
@@ -4040,6 +4040,47 @@ class MainDialerActivity : AppCompatActivity() {
         permBadgeTv?.apply {
             text = "$granted/4 đã cấp"
             setTextColor(if (granted == 4) palette.accentEmerald else palette.accentAmber)
+        }
+    }
+
+    /** Công tắc dạng ô vuông cho lưới: biểu tượng và công tắc ở trên, tên và giải thích ở dưới. */
+    private fun buildToggleTile(iconRes: Int, title: String, subtitle: String, checked: Boolean, onChanged: (Boolean) -> Unit): View {
+        val d = resources.displayMetrics.density
+        val sw = LiquidGlassSwitch(this).apply {
+            setCheckedImmediate(checked)
+            onCheckedChanged = { next -> triggerHaptic(); onChanged(next) }
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(FrameLayout(this@MainDialerActivity).apply {
+                background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 21f, tintColor = palette.accentEmerald, tintStrength = 0.24f)
+                addView(vecIcon(iconRes, 20f, if (palette.isDark) palette.textPrimary else palette.accentEmeraldDeep), FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(dp(42f), dp(42f)))
+            addView(View(this@MainDialerActivity), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(sw)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15f), dp(15f), dp(15f), dp(15f))
+            minimumHeight = dp(150f)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 26f)
+            addView(top)
+            addView(View(this@MainDialerActivity), LinearLayout.LayoutParams(1, 0, 1f))
+            addView(TextView(this@MainDialerActivity).apply {
+                text = title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(palette.textPrimary)
+                setPadding(0, dp(14f), 0, 0)
+            })
+            addView(TextView(this@MainDialerActivity).apply {
+                text = subtitle
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(palette.textSecondary)
+                setPadding(0, dp(3f), 0, 0)
+            })
+            BentoLayout.setHalf(this, true)
         }
     }
 
