@@ -13,7 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ban: [ 'f190eb9', 'moi' ]
+        ban: [ 'moi' ]
+        gpu: [ 'guest', 'lavapipe', 'swangle_indirect' ]
     continue-on-error: true
     timeout-minutes: 60
     steps:
@@ -43,8 +44,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none
           script: /usr/bin/python3 /tmp/ci/goi.py
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'goi-${{ matrix.ban }}', path: '/tmp/out/*.jpg' }
+        with: { name: 'goi-${{ matrix.gpu }}', path: '/tmp/out/*.jpg' }
