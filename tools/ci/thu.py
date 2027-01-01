@@ -18,7 +18,7 @@ try:
         sh(f"am force-stop {PKG}"); sh("logcat -b crash -c")
         xml=f'<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="onboarding_v1_shown" value="true" /><string name="glass_theme_mode">{"light" if tag=="sang" else "smoked_slate"}</string></map>'
         open("/tmp/p.xml","w").write(xml); adb("push","/tmp/p.xml","/data/local/tmp/p.xml"); sh("chmod 644 /data/local/tmp/p.xml")
-        say(sh(f"run-as {PKG} sh -c 'mkdir -p shared_prefs; cat /data/local/tmp/p.xml > shared_prefs/coloros17_dialer_prefs.xml'"))
+        say(sh(f"su 0 sh -c 'cd /data/data/{PKG} && mkdir -p shared_prefs && cat /data/local/tmp/p.xml > shared_prefs/coloros17_dialer_prefs.xml && chown -R $(stat -c %u:%g .) shared_prefs && restorecon -R shared_prefs'"))
         sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1"); time.sleep(6 if tag=="toi" else 4)
         crash("mở "+tag); shot(f"{tag}_1_ganday"); scroll(500); shot(f"{tag}_2_cuon",0.3)
         L=["Gần đây","Danh bạ","Khiên","Cài đặt"]
