@@ -90,6 +90,7 @@ class CallLogAdapter(
         items = newItems
         rows = newRows
         diff.dispatchUpdatesTo(this)
+        notifyItemRangeChanged(0, itemCount, "khoi") // hàng kề bên đổi thì góc bo cũng đổi
     }
 
     class CallHolder(
@@ -130,18 +131,17 @@ class CallLogAdapter(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13f), dp(9f), dp(13f), dp(9f))
+            setPadding(dp(14f), dp(11f), dp(12f), dp(11f))
+            minimumHeight = dp(70f)
             layoutParams = RecyclerView.LayoutParams(
                 RecyclerView.LayoutParams.MATCH_PARENT,
                 RecyclerView.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(6f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f, rimStrength = 0.6f)
+            )
         }
-        UnifiedGlassTokens.attachSpringPress(card)
 
         val badgeIcon = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
         val badgeBox = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(12f) }
+            layoutParams = LinearLayout.LayoutParams(dp(46f), dp(46f)).apply { marginEnd = dp(13f) }
             addView(badgeIcon, FrameLayout.LayoutParams(dp(18f), dp(18f), Gravity.CENTER))
         }
 
@@ -171,7 +171,7 @@ class CallLogAdapter(
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             maxLines = 1
         }
@@ -184,21 +184,30 @@ class CallLogAdapter(
         titleRow.addView(verifiedIcon)
 
         val statusTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
         }
         val metaTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(palette.textMuted)
         }
+        statusTv.maxWidth = dp(150f)
+        statusTv.ellipsize = android.text.TextUtils.TruncateAt.END
+        metaTv.maxLines = 1
+        metaTv.ellipsize = android.text.TextUtils.TruncateAt.END
         textCol.addView(titleRow)
-        textCol.addView(statusTv)
-        textCol.addView(metaTv)
+        textCol.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2f), 0, 0)
+            addView(statusTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8f) })
+            addView(metaTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        })
 
         val callBtn = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
+            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 21f)
             addView(
                 ImageView(context).apply {
                     setImageResource(R.drawable.ic_phone_outline)
@@ -224,8 +233,15 @@ class CallLogAdapter(
                 tv.text = row.label
                 tv.setTextColor(palette.textSecondary)
             }
-            is Row.Call -> bindCall(holder as CallHolder, row.group)
+            is Row.Call -> { paintRow(holder.itemView, position); bindCall(holder as CallHolder, row.group) }
         }
+    }
+
+    /** Hàng đầu, giữa, cuối của một nhóm ghép thành một tấm kính liền. */
+    private fun paintRow(v: android.view.View, pos: Int) {
+        val first = pos == 0 || rows[pos - 1] is Row.Header
+        val last = pos == rows.size - 1 || rows[pos + 1] is Row.Header
+        v.background = UnifiedGlassTokens.groupRow(palette, d, first, last)
     }
 
     private fun bindCall(h: CallHolder, group: GroupedRecentCall) {
@@ -243,7 +259,7 @@ class CallLogAdapter(
         }
         if (h.boundAccent != accent) {
             h.boundAccent = accent
-            h.badgeBox.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 19f, tintColor = accent, tintStrength = 0.42f)
+            h.badgeBox.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 23f, tintColor = accent, tintStrength = 0.42f)
         }
         h.badgeIcon.setImageResource(statusIconRes)
         h.badgeIcon.setColorFilter(Color.WHITE)
@@ -428,6 +444,7 @@ class ContactsAdapter(
         items = newItems
         rows = newRows
         diff.dispatchUpdatesTo(this)
+        notifyItemRangeChanged(0, itemCount, "khoi") // hàng kề bên đổi thì góc bo cũng đổi
         notifySections()
     }
 
@@ -466,21 +483,20 @@ class ContactsAdapter(
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13f), dp(10f), dp(13f), dp(10f))
+            setPadding(dp(14f), dp(11f), dp(12f), dp(11f))
+            minimumHeight = dp(70f)
             layoutParams = RecyclerView.LayoutParams(
                 RecyclerView.LayoutParams.MATCH_PARENT,
                 RecyclerView.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f, rimStrength = 0.6f)
+            )
         }
-        UnifiedGlassTokens.attachSpringPress(row)
 
         val avatarTv = TextView(context).apply {
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(12f) }
+            layoutParams = LinearLayout.LayoutParams(dp(46f), dp(46f)).apply { marginEnd = dp(13f) }
         }
 
         val col = LinearLayout(context).apply {
@@ -514,8 +530,8 @@ class ContactsAdapter(
         col.addView(phoneTv)
 
         val callBtn = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
+            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 21f)
             addView(
                 ImageView(context).apply {
                     setImageResource(R.drawable.ic_phone_outline)
@@ -540,8 +556,15 @@ class ContactsAdapter(
                 tv.text = row.label
                 tv.setTextColor(palette.textSecondary)
             }
-            is Row.Person -> bindContact(holder as ContactHolder, row.contact)
+            is Row.Person -> { paintRow(holder.itemView, position); bindContact(holder as ContactHolder, row.contact) }
         }
+    }
+
+    /** Hàng đầu, giữa, cuối của một nhóm ghép thành một tấm kính liền. */
+    private fun paintRow(v: android.view.View, pos: Int) {
+        val first = pos == 0 || rows[pos - 1] is Row.Section
+        val last = pos == rows.size - 1 || rows[pos + 1] is Row.Section
+        v.background = UnifiedGlassTokens.groupRow(palette, d, first, last)
     }
 
     private fun bindContact(h: ContactHolder, c: ContactItem) {
@@ -549,7 +572,7 @@ class ContactsAdapter(
         h.avatarTv.text = c.name.firstOrNull()?.uppercase() ?: "?"
         if (h.boundAccent != avatarAccent) {
             h.boundAccent = avatarAccent
-            h.avatarTv.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 19f, tintColor = avatarAccent, tintStrength = 0.42f)
+            h.avatarTv.background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 23f, tintColor = avatarAccent, tintStrength = 0.42f)
         }
         // Mục Yêu thích đã có tiêu đề nhóm riêng nên không cần ngôi sao lặp ở từng dòng.
         h.starIcon.visibility = View.GONE

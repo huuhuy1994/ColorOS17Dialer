@@ -76,7 +76,9 @@ import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.service.MissedCallNotifier
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
-import com.example.coloros17dialer.core.update.InAppUpdateManager
+import com.example.coloros17dialer.core.update.AutoUpdate
+import com.example.coloros17dialer.ui.glass.BentoLayout
+import com.example.coloros17dialer.ui.glass.liquidSegment
 import com.example.coloros17dialer.core.util.AppIconManager
 import com.example.coloros17dialer.core.util.AppShortcutPublisher
 import com.example.coloros17dialer.core.util.MultiMessengerLauncher
@@ -453,6 +455,7 @@ class MainDialerActivity : AppCompatActivity() {
         val openedFromTel = savedInstanceState == null && handleIncomingDialIntent(intent)
         rebuildShell()
         window.decorView.post { maybeShowOnboarding() }
+        window.decorView.postDelayed({ maybeAskAutoUpdate() }, 1500L)
         if (openedFromTel) {
             setKeypadOpen(true, animate = true)
         }
@@ -1563,6 +1566,93 @@ class MainDialerActivity : AppCompatActivity() {
         }
     }
 
+    /** Nút tròn kính ở đầu trang. */
+    private fun headerOrb(iconRes: Int, label: String, tint: Int?, onClick: (View) -> Unit): FrameLayout {
+        val d = resources.displayMetrics.density
+        return FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginStart = dp(8f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 21f, tintColor = tint, tintStrength = 0.24f)
+            contentDescription = label
+            addView(vecIcon(iconRes, 19f, tint ?: palette.textPrimary), FrameLayout.LayoutParams(dp(19f), dp(19f), Gravity.CENTER))
+            setOnClickListener { triggerHaptic(); onClick(it) }
+            UnifiedGlassTokens.attachSpringPress(this)
+        }
+    }
+
+    /**
+     * Đầu trang: tên trang lớn và các nút tròn. Chạm kính lúp thì cả hàng đổi thành ô tìm kiếm, đóng lại thì về như cũ.
+     */
+    private fun buildPageHeader(title: String, hint: String, query: String, actions: List<View>, onQuery: (String) -> Unit): View {
+        val d = resources.displayMetrics.density
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), 0, dp(5f), 0)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 23f)
+        }
+        val edit = EditText(this).apply {
+            this.hint = hint
+            setText(query)
+            setHintTextColor(palette.textMuted)
+            setTextColor(palette.textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            background = null
+            setPadding(0, 0, 0, 0)
+            setSingleLine(true)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) = onQuery(s?.toString() ?: "")
+            })
+        }
+        fun search(on: Boolean) {
+            titleRow.visibility = if (on) View.GONE else View.VISIBLE
+            searchRow.visibility = if (on) View.VISIBLE else View.GONE
+            val ime = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+            if (on) {
+                UnifiedGlassTokens.springRevealView(searchRow, slideFromY = 0f, startScale = 0.94f)
+                edit.requestFocus()
+                edit.post { ime?.showSoftInput(edit, 0) }
+            } else {
+                edit.setText("")
+                ime?.hideSoftInputFromWindow(edit.windowToken, 0)
+            }
+        }
+        titleRow.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 31f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = -0.015f
+            maxLines = 1
+            setTextColor(palette.textPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        titleRow.addView(headerOrb(R.drawable.ic_search, "Tìm kiếm", null) { search(true) })
+        actions.forEach { titleRow.addView(it) }
+        searchRow.addView(vecIcon(R.drawable.ic_search, 18f, palette.textMuted).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10f) })
+        searchRow.addView(edit, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        searchRow.addView(TextView(this).apply {
+            text = "Xong"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.accentEmerald)
+            setPadding(dp(14f), 0, dp(14f), 0)
+            setOnClickListener { triggerHaptic(); search(false) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
+        if (query.isNotEmpty()) titleRow.visibility = View.GONE else searchRow.visibility = View.GONE
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4f), dp(4f), 0, dp(10f))
+            addView(titleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46f)))
+            addView(searchRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46f)).apply { marginStart = -dp(4f) })
+        }
+    }
+
     private fun buildCallLogHomeScreen(): View {
         val d = resources.displayMetrics.density
         val wrapper = LinearLayout(this).apply {
@@ -1570,25 +1660,15 @@ class MainDialerActivity : AppCompatActivity() {
             setPadding(dp(16f), dp(2f), dp(16f), 0)
         }
 
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        headerRow.addView(TextView(this).apply {
-            text = "Gần đây"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.textPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-
         // Dual-SIM Selector Pill cleanly placed in header row
         val simPill = TextView(this).apply {
-            setPadding(dp(12f), dp(5f), dp(12f), dp(5f))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42f)).apply { marginStart = dp(8f) }
+            setPadding(dp(15f), 0, dp(15f), 0)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 14f)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 21f)
             fun updateSimText() {
                 text = if (simCount >= 2) "SIM ${prefs.preferredSimSlot + 1} ▾" else "SIM 1"
             }
@@ -1634,78 +1714,17 @@ class MainDialerActivity : AppCompatActivity() {
             simPill.visibility = if (simCount < 2) View.GONE else View.VISIBLE
         }
         simPillRefreshFn?.invoke()
-        headerRow.addView(simPill)
-        wrapper.addView(headerRow)
-
-        val searchBoxRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13f), dp(2f), dp(13f), dp(2f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(40f)
-            ).apply {
-                topMargin = dp(10f)
-                bottomMargin = dp(9f)
-            }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
-        }
-        searchBoxRow.addView(vecIcon(R.drawable.ic_search, 16f, palette.textMuted).apply {
-            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(9f)
+        wrapper.addView(buildPageHeader("Gần đây", "Tìm tên, số điện thoại", recentSearchQuery, listOf(simPill)) { q ->
+            recentSearchQuery = q
+            applyRecentCallsFilter()
         })
-        val searchEdit = EditText(this).apply {
-            hint = "Tìm kiếm số, danh bạ..."
-            setText(recentSearchQuery)
-            setHintTextColor(palette.textMuted)
-            setTextColor(palette.textPrimary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            background = null
-            setSingleLine(true)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-        }
-        searchBoxRow.addView(searchEdit)
 
-        val filterRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(35f)
-            ).apply { bottomMargin = dp(10f) }
-        }
-        val filterNames = listOf("Tất cả", "Nhỡ", "Đã chặn")
-        val filterBtns = mutableListOf<TextView>()
-
-        filterNames.forEachIndexed { idx, label ->
-            val pill = TextView(this).apply {
-                text = label
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                    if (idx < 2) marginEnd = dp(8f)
-                }
-                setOnClickListener {
-                    triggerHaptic()
-                    recentFilterIndex = idx
-                    recentFilterRefreshFn?.invoke()
-                    applyRecentCallsFilter()
-                }
-            }
-            filterBtns.add(pill)
-            filterRow.addView(pill)
-        }
-        recentFilterRefreshFn = {
-            filterBtns.forEachIndexed { bIdx, btn ->
-                val active = bIdx == recentFilterIndex
-                btn.background = UnifiedGlassTokens.glassCard(
-                    palette, d, radiusDp = 16f,
-                    tintColor = if (active) palette.accentEmerald else null,
-                    tintStrength = 0.28f
-                )
-                btn.setTextColor(if (active) palette.textPrimary else palette.textSecondary)
-            }
-        }
-        recentFilterRefreshFn?.invoke()
+        val filterRow = liquidSegment(this, listOf("Tất cả", "Nhỡ", "Đã chặn"), recentFilterIndex, UnifiedGlassTokens.liquidStyle(palette)) { idx ->
+            triggerHaptic()
+            recentFilterIndex = idx
+            applyRecentCallsFilter()
+        }.apply { (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(6f) }
+        recentFilterRefreshFn = { filterRow.select(recentFilterIndex) }
 
         val listHost = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -1715,7 +1734,7 @@ class MainDialerActivity : AppCompatActivity() {
             isVerticalScrollBarEnabled = false
             itemAnimator = null
             clipToPadding = false
-            setPadding(0, dp(103f), 0, dp(24f))
+            setPadding(0, dp(54f), 0, dp(24f))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -1770,20 +1789,10 @@ class MainDialerActivity : AppCompatActivity() {
         listHost.addView(emptyTv)
 
         val collapsingHeader = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        collapsingHeader.addView(searchBoxRow)
         collapsingHeader.addView(buildFavoritesStrip())
         collapsingHeader.addView(filterRow)
         attachQuickReturnHeader(listHost, collapsingHeader, rv) { recentSearchQuery.isNotEmpty() }
         wrapper.addView(listHost)
-
-        searchEdit.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                recentSearchQuery = s?.toString() ?: ""
-                applyRecentCallsFilter()
-            }
-        })
 
         applyRecentCallsFilter()
         return wrapper
@@ -2048,12 +2057,16 @@ class MainDialerActivity : AppCompatActivity() {
             listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
             listOf("*" to ",", "0" to "+", "#" to ";")
         )
-        val keyH = dp(54f)
-        val gap = dp(9f)
+        // Phím tròn, co lại trên màn hình thấp để bàn phím luôn nằm gọn phía trên dock
+        val keyH = dp((resources.configuration.screenHeightDp * 0.088f).coerceIn(54f, 76f))
+        val gap = dp(10f)
+        val side = dp(((resources.configuration.screenWidthDp - 32f) * 0.072f).coerceIn(12f, 30f))
 
         for (row in rows) {
             val rowView = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                clipChildren = false
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     keyH
@@ -2063,10 +2076,10 @@ class MainDialerActivity : AppCompatActivity() {
                 val keyCard = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                        if (colIdx < 2) marginEnd = gap
+                    layoutParams = LinearLayout.LayoutParams(keyH, keyH).apply {
+                        if (colIdx < 2) marginEnd = side
                     }
-                    background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
+                    background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = keyH / d / 2)
                     setOnClickListener {
                         LiquidKeyAudioEngine.playKeyFeedback(this@MainDialerActivity, prefs, numStr.first())
                         if (dialedDigits.length < MAX_DIAL_LENGTH) {
@@ -2127,7 +2140,8 @@ class MainDialerActivity : AppCompatActivity() {
 
                 keyCard.addView(TextView(this).apply {
                     text = numStr
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 22.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 29f)
+                    includeFontPadding = false
                     typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                     setTextColor(palette.textPrimary)
                     gravity = Gravity.CENTER
@@ -2160,16 +2174,19 @@ class MainDialerActivity : AppCompatActivity() {
         // Action Row inside Keypad Drawer (Matches Video Frame 00:01.000: [⌄] — [Gọi] — [⌫])
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            clipChildren = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(52f)
+                dp(64f)
             ).apply { topMargin = dp(2f) }
         }
 
         val btnCollapse = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = gap }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
+            layoutParams = LinearLayout.LayoutParams(dp(56f), dp(56f)).apply { marginEnd = dp(18f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 28f)
+            contentDescription = "Thu bàn phím"
             addView(vecIcon(R.drawable.ic_chevron_down, 22f, palette.textPrimary))
             setOnClickListener {
                 triggerHaptic()
@@ -2207,9 +2224,9 @@ class MainDialerActivity : AppCompatActivity() {
         val btnCall = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.9f).apply { marginEnd = gap }
+            layoutParams = LinearLayout.LayoutParams(dp(132f), dp(64f)).apply { marginEnd = dp(18f) }
             background = UnifiedGlassTokens.luminousActionButton(
-                palette.accentEmerald, palette.accentEmeraldDeep, d, radiusDp = 26f
+                palette.accentEmerald, palette.accentEmeraldDeep, d, radiusDp = 32f
             )
             elevation = dpf(6f)
             contentDescription = "Gọi"
@@ -2235,8 +2252,9 @@ class MainDialerActivity : AppCompatActivity() {
 
         val btnBackspace = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
+            layoutParams = LinearLayout.LayoutParams(dp(56f), dp(56f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 28f)
+            contentDescription = "Xóa một số"
             addView(vecIcon(R.drawable.ic_backspace, 21f, palette.textPrimary))
             setOnClickListener {
                 triggerHaptic()
@@ -2483,69 +2501,12 @@ class MainDialerActivity : AppCompatActivity() {
             setPadding(dp(16f), dp(2f), dp(16f), 0)
         }
 
-        val contactsHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        contactsHeader.addView(TextView(this).apply {
-            text = "Danh bạ"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.textPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        val btnCleanContacts = headerOrb(R.drawable.ic_tools_clean, "Công cụ tối ưu danh bạ", palette.accentAmber) { showContactMaintenanceSheet() }
+        val btnNewContact = headerOrb(R.drawable.ic_plus, "Thêm liên hệ", palette.accentEmerald) { showCreateContactSheet() }
+        wrapper.addView(buildPageHeader("Danh bạ", "Tìm tên hoặc số điện thoại", contactsSearchQuery, listOf(btnCleanContacts, btnNewContact)) { q ->
+            contactsSearchQuery = q
+            applyContactsFilter()
         })
-        val btnCleanContacts = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f)).apply { marginEnd = dp(8f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
-            contentDescription = "Công cụ tối ưu danh bạ"
-            addView(vecIcon(R.drawable.ic_tools_clean, 17f, palette.accentAmber), FrameLayout.LayoutParams(dp(17f), dp(17f), Gravity.CENTER))
-            setOnClickListener {
-                triggerHaptic()
-                showContactMaintenanceSheet()
-            }
-        }
-        val btnNewContact = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f, tintColor = palette.accentEmerald, tintStrength = 0.24f)
-            addView(vecIcon(R.drawable.ic_plus, 17f, palette.accentEmerald), FrameLayout.LayoutParams(dp(17f), dp(17f), Gravity.CENTER))
-            setOnClickListener {
-                triggerHaptic()
-                showCreateContactSheet()
-            }
-        }
-        UnifiedGlassTokens.attachSpringPress(btnCleanContacts)
-        UnifiedGlassTokens.attachSpringPress(btnNewContact)
-        contactsHeader.addView(btnCleanContacts)
-        contactsHeader.addView(btnNewContact)
-        wrapper.addView(contactsHeader)
-
-        val searchRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13f), dp(2f), dp(13f), dp(2f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(42f)
-            ).apply {
-                topMargin = dp(10f)
-                bottomMargin = dp(10f)
-            }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
-        }
-        searchRow.addView(vecIcon(R.drawable.ic_search, 16f, palette.textMuted).apply {
-            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(9f)
-        })
-        val searchBox = EditText(this).apply {
-            hint = "Tìm tên hoặc số điện thoại..."
-            setText(contactsSearchQuery)
-            setHintTextColor(palette.textMuted)
-            setTextColor(palette.textPrimary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            background = null
-            setSingleLine(true)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-        }
-        searchRow.addView(searchBox)
 
         val host = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -2555,7 +2516,7 @@ class MainDialerActivity : AppCompatActivity() {
             isVerticalScrollBarEnabled = false
             itemAnimator = null
             clipToPadding = false
-            setPadding(0, dp(62f), dp(20f), dp(24f))
+            setPadding(0, 0, dp(20f), dp(24f))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -2586,7 +2547,7 @@ class MainDialerActivity : AppCompatActivity() {
             visibility = View.GONE
             reduceMotion = UnifiedGlassTokens.reduceMotion
             layoutParams = FrameLayout.LayoutParams(dp(96f), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
-                topMargin = dp(62f) // nằm dưới ô tìm kiếm để không bị che chữ đầu
+                topMargin = dp(8f)
                 bottomMargin = dp(104f)
             }
             onLabelSelected = { label ->
@@ -2627,19 +2588,7 @@ class MainDialerActivity : AppCompatActivity() {
         host.addView(rv)
         host.addView(indexView)
         host.addView(emptyTv)
-        val contactsSearchHeader = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        contactsSearchHeader.addView(searchRow)
-        attachQuickReturnHeader(host, contactsSearchHeader, rv) { contactsSearchQuery.isNotEmpty() }
         wrapper.addView(host)
-
-        searchBox.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                contactsSearchQuery = s?.toString() ?: ""
-                applyContactsFilter()
-            }
-        })
 
         applyContactsFilter()
         return wrapper
@@ -2952,9 +2901,7 @@ class MainDialerActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16f), dp(2f), dp(16f), 0)
         }
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        val col = BentoLayout(this)
 
         val heroRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3003,7 +2950,7 @@ class MainDialerActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(12f))
             isVerticalScrollBarEnabled = false
         }
-        val settingsCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val settingsCol = BentoLayout(this)
         val settingsHost = FrameLayout(this)
         settingsHost.addView(
             settingsScroll,
@@ -3193,6 +3140,7 @@ class MainDialerActivity : AppCompatActivity() {
         ) { content ->
             content.addView(permHolder)
         }
+        settingsCol.addView(buildAutoUpdateCard())
         if (permGrantedCount < 4) settingsCol.addView(permAccordion)
 
         settingsCol.addView(buildAccordionCard(
@@ -3786,6 +3734,9 @@ class MainDialerActivity : AppCompatActivity() {
         return page
     }
 
+    /**
+     * Ô kính trên lưới. Khi đóng chiếm nửa hàng, chạm vào thì giãn ra cả hàng và hiện nội dung bên trong.
+     */
     private fun buildAccordionCard(
         key: String,
         iconRes: Int,
@@ -3796,78 +3747,138 @@ class MainDialerActivity : AppCompatActivity() {
         populateBody: (LinearLayout) -> Unit
     ): View {
         val d = resources.displayMetrics.density
-        val expanded = expandedAccordions.contains(key)
-
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8f) }
-            tag = "acc"
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
+        val open = expandedAccordions.contains(key)
+        fun orb(size: Float, icon: Float) = FrameLayout(this).apply {
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = size / 2, tintColor = badgeColor, tintStrength = 0.26f)
+            addView(vecIcon(iconRes, icon, if (palette.isDark) palette.textPrimary else badgeColor), FrameLayout.LayoutParams(dp(icon), dp(icon), Gravity.CENTER))
+        }
+        fun label(sp: Float, color: Int) = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+            setTextColor(color)
         }
 
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13f), dp(12f), dp(13f), dp(12f))
-            contentDescription = "$title, $badgeText"
-        }
-        val iconWrap = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(32f), dp(32f)).apply { marginEnd = dp(11f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 11f, tintColor = badgeColor, tintStrength = 0.22f)
-            addView(
-                vecIcon(iconRes, 16f, palette.textPrimary),
-                FrameLayout.LayoutParams(dp(16f), dp(16f), Gravity.CENTER)
-            )
-        }
-        val tvTitle = TextView(this).apply {
+        val badge = label(12.5f, badgeColor).apply { text = badgeText; maxLines = 2 }
+        onBadgeReady?.invoke(badge)
+        val head = LinearLayout(this).apply { contentDescription = title }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(label(16f, palette.textPrimary).apply {
             text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.textPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val tvBadge = TextView(this).apply {
-            text = badgeText
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(badgeColor)
-            setPadding(0, 0, dp(6f), 0)
-        }
-        onBadgeReady?.invoke(tvBadge)
-        val chevron = vecIcon(R.drawable.ic_chevron_down, 16f, palette.textMuted).apply {
-            rotation = if (expanded) 180f else 0f
-        }
-        header.addView(iconWrap)
-        header.addView(tvTitle)
-        header.addView(tvBadge)
-        header.addView(chevron)
+            setLineSpacing(0f, 1.02f)
+        })
+        titles.addView(badge, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3f) })
+        val chevron = vecIcon(R.drawable.ic_chevron_down, 18f, palette.textMuted)
+        val orbView = orb(44f, 21f)
+        head.addView(orbView)
+        head.addView(titles)
+        head.addView(chevron)
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12f), 0, dp(12f), dp(12f))
-            visibility = if (expanded) View.VISIBLE else View.GONE
         }
         populateBody(body)
 
-        header.setOnClickListener {
-            triggerHaptic()
-            val nowOpen = body.visibility != View.VISIBLE
-            if (nowOpen) {
-                expandedAccordions.add(key)
-                UnifiedGlassTokens.springRevealView(body, slideFromY = -dp(8f).toFloat(), startScale = 0.98f)
-            } else {
-                expandedAccordions.remove(key)
-                body.visibility = View.GONE
-            }
-            chevron.animate().rotation(if (nowOpen) 180f else 0f).setDuration(180L).start()
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            tag = "acc"
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 26f)
         }
 
-        outer.addView(header)
+        fun arrange(wide: Boolean) {
+            head.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            head.gravity = if (wide) Gravity.CENTER_VERTICAL else Gravity.START
+            head.setPadding(dp(15f), dp(15f), dp(15f), dp(if (wide) 13f else 15f))
+            orbView.layoutParams = LinearLayout.LayoutParams(dp(44f), dp(44f)).apply { if (wide) marginEnd = dp(13f) }
+            titles.gravity = if (wide) Gravity.CENTER_VERTICAL else Gravity.BOTTOM
+            titles.layoutParams = if (wide) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(14f) }
+            head.minimumHeight = if (wide) 0 else dp(140f)
+            head.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (wide) LinearLayout.LayoutParams.WRAP_CONTENT else 0, if (wide) 0f else 1f)
+            chevron.visibility = if (wide) View.VISIBLE else View.GONE
+            chevron.rotation = 180f
+            body.visibility = if (wide) View.VISIBLE else View.GONE
+            BentoLayout.setHalf(outer, !wide)
+        }
+        arrange(open)
+
+        head.setOnClickListener {
+            triggerHaptic()
+            val nowOpen = body.visibility != View.VISIBLE
+            (outer.parent as? BentoLayout)?.animateNext()
+            if (nowOpen) expandedAccordions.add(key) else expandedAccordions.remove(key)
+            arrange(nowOpen)
+            if (nowOpen) outer.postDelayed({ outer.requestRectangleOnScreen(android.graphics.Rect(0, 0, outer.width, outer.height.coerceAtMost(dp(420f))), false) }, 280L)
+        }
+        outer.addView(head)
         outer.addView(body)
+        outer.setTag(R.id.liquid_arrange, { wide: Boolean -> arrange(wide) })
         return outer
+    }
+
+    /** Ô tự cập nhật ở đầu trang Cài đặt. */
+    private fun buildAutoUpdateCard(): View {
+        val ok = AutoUpdate.canInstall(this)
+        return buildAccordionCard(
+            key = "auto_update",
+            iconRes = R.drawable.ic_update_cloud,
+            title = "Tự cập nhật",
+            badgeText = AutoUpdate.status(this),
+            badgeColor = if (ok) palette.accentEmerald else palette.accentAmber,
+            onBadgeReady = { autoUpdateBadge = it }
+        ) { body ->
+            val d = resources.displayMetrics.density
+            body.addView(buildGlassToggleCard(
+                R.drawable.ic_sync_system, "Tự cập nhật trong nền",
+                "Tự tải và tự cài khi bạn tắt màn hình và không có cuộc gọi. Danh bạ, nhật ký và cài đặt giữ nguyên.",
+                AutoUpdate.enabled(this)
+            ) { on -> AutoUpdate.setEnabled(this, on); refreshAutoUpdate() })
+            val button = TextView(this).apply {
+                text = if (ok) "Cập nhật ngay · v${currentVersionName()}" else "Cho phép cài bản mới"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = UnifiedGlassTokens.luminousActionButton(palette.accentEmerald, palette.accentEmeraldDeep, d, radiusDp = 25f)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50f)).apply { topMargin = dp(4f) }
+                setOnClickListener {
+                    triggerHaptic()
+                    if (!AutoUpdate.canInstall(this@MainDialerActivity)) { AutoUpdate.openPermission(this@MainDialerActivity); return@setOnClickListener }
+                    isEnabled = false
+                    AutoUpdate.checkNow(this@MainDialerActivity) { state, _, text ->
+                        this.text = text
+                        if (state == AutoUpdate.LATEST || state == AutoUpdate.FAILED || state == AutoUpdate.NEED_PERMISSION) { isEnabled = true; refreshAutoUpdate() }
+                    }
+                }
+            }
+            autoUpdateButton = button
+            UnifiedGlassTokens.attachSpringPress(button)
+            body.addView(button)
+        }
+    }
+
+    private var autoUpdateBadge: TextView? = null
+    private var autoUpdateButton: TextView? = null
+    private fun refreshAutoUpdate() {
+        val ok = AutoUpdate.canInstall(this)
+        autoUpdateBadge?.text = AutoUpdate.status(this)
+        autoUpdateBadge?.setTextColor(if (ok) palette.accentEmerald else palette.accentAmber)
+        if (ok && autoUpdateButton?.text == "Cho phép cài bản mới") autoUpdateButton?.text = "Cập nhật ngay · v${currentVersionName()}"
+    }
+
+    /** Nhắc một lần để máy cho phép ứng dụng tự cài bản mới. */
+    private fun maybeAskAutoUpdate() {
+        if (isFinishing || isDestroyed || !prefs.onboardingShown || !AutoUpdate.shouldAsk(this)) return
+        AutoUpdate.markAsked(this)
+        LiquidGlassBottomSheet.showActions(
+            this, palette, "Để ứng dụng tự lên bản mới",
+            "Bật “Cho phép cài ứng dụng từ nguồn này” một lần. Từ đó ứng dụng tự tải và tự cài lúc bạn không dùng, không mất dữ liệu.",
+            listOf(
+                LiquidGlassBottomSheet.ActionRow(R.drawable.ic_update_cloud, "Mở cài đặt để cho phép", palette.accentEmerald) { AutoUpdate.openPermission(this) },
+                LiquidGlassBottomSheet.ActionRow(R.drawable.ic_clock_schedule, "Để sau") { }
+            )
+        )
     }
 
     private fun foldForSearch(text: String): String {
@@ -3890,6 +3901,11 @@ class MainDialerActivity : AppCompatActivity() {
         val q = foldForSearch(rawQuery.trim())
         if (q.isEmpty()) {
             for ((v, vis) in saved) v.visibility = vis
+            for (i in 0 until col.childCount) {
+                val c = col.getChildAt(i) as? LinearLayout ?: continue
+                @Suppress("UNCHECKED_CAST")
+                if (c.tag == "acc") (c.getTag(R.id.liquid_arrange) as? (Boolean) -> Unit)?.invoke(c.getChildAt(1).visibility == View.VISIBLE)
+            }
             saved.clear()
             return 0
         }
@@ -3906,7 +3922,8 @@ class MainDialerActivity : AppCompatActivity() {
                     hits++
                     child.visibility = View.VISIBLE
                     if (!saved.containsKey(body)) saved[body] = body.visibility
-                    body.visibility = View.VISIBLE
+                    @Suppress("UNCHECKED_CAST")
+                    (child.getTag(R.id.liquid_arrange) as? (Boolean) -> Unit)?.invoke(true)
                 } else {
                     child.visibility = View.GONE
                 }
@@ -4469,52 +4486,6 @@ class MainDialerActivity : AppCompatActivity() {
         backupRow.addView(btnExport)
         backupRow.addView(btnImport)
         card.addView(backupRow)
-
-        val tvUpdate = TextView(this).apply {
-            text = "Kiểm tra cập nhật APK (v${currentVersionName()})"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.accentEmerald)
-        }
-        val btnUpdate = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(42f)
-            ).apply { topMargin = dp(8f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 14f, tintColor = palette.accentEmerald, tintStrength = 0.16f)
-            addView(vecIcon(R.drawable.ic_update_cloud, 15f, palette.accentEmerald).apply {
-                (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(7f)
-            })
-            addView(tvUpdate)
-            setOnClickListener {
-                tvUpdate.text = "Đang kiểm tra bản phát hành..."
-                InAppUpdateManager.checkLatestRelease { res ->
-                    res.onSuccess { rel ->
-                        val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
-                        } else {
-                            @Suppress("DEPRECATION")
-                            packageManager.getPackageInfo(packageName, 0)
-                        }
-                        val curVersion = pkgInfo.versionName ?: "0"
-                        if (InAppUpdateManager.isNewerVersion(rel.tagName, curVersion) && rel.apkDownloadUrl.isNotEmpty()) {
-                            tvUpdate.text = "Đang tải ${rel.tagName}..."
-                            InAppUpdateManager.downloadAndPromptInstall(this@MainDialerActivity, rel.apkDownloadUrl) { _, msg ->
-                                Toast.makeText(this@MainDialerActivity, msg, Toast.LENGTH_LONG).show()
-                            }
-                        } else {
-                            tvUpdate.text = "Đang dùng bản mới nhất (${rel.tagName})"
-                        }
-                    }.onFailure {
-                        tvUpdate.text = "Kiểm tra cập nhật APK (v${currentVersionName()})"
-                        Toast.makeText(this@MainDialerActivity, "Chưa có bản Release mới trên GitHub.", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        }
-        card.addView(btnUpdate)
         return card
     }
 

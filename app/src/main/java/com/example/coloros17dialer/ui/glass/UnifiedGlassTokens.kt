@@ -258,7 +258,16 @@ object UnifiedGlassTokens {
     )
 
     /** Mặt bảng trượt và hộp nổi: lớp lót gần đặc bên dưới mặt kính, để chữ phía sau không lẫn vào dù người dùng chỉnh kính trong tới đâu. */
-    fun sheetSurface(palette: Palette, density: Float, radiusDp: Float): Drawable = android.graphics.drawable.LayerDrawable(
+/** Nền của một hàng trong danh sách liền khối. */
+    fun groupRow(palette: Palette, density: Float, first: Boolean, last: Boolean): Drawable {
+        val face = if (palette.isDark) LiquidGroupDrawable(Color.argb(26, 255, 255, 255), Color.argb(88, 255, 255, 255), Color.argb(16, 255, 255, 255), Color.argb(26, 255, 255, 255), 26f * density, density, first, last, 73f * density)
+        else LiquidGroupDrawable(Color.argb(150, 255, 255, 255), Color.argb(255, 255, 255, 255), Color.argb(46, 120, 146, 180), Color.argb(26, 20, 40, 70), 26f * density, density, first, last, 73f * density)
+        val press = android.content.res.ColorStateList.valueOf(if (palette.isDark) Color.argb(38, 255, 255, 255) else Color.argb(24, 10, 30, 60))
+        val mask = LiquidGroupDrawable(Color.WHITE, 0, 0, 0, 26f * density, density, first, last)
+        return android.graphics.drawable.RippleDrawable(press, face, mask)
+    }
+
+        fun sheetSurface(palette: Palette, density: Float, radiusDp: Float): Drawable = android.graphics.drawable.LayerDrawable(
         arrayOf(
             android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = radiusDp * density
