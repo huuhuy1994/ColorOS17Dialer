@@ -14,7 +14,11 @@ for i in range(5):
     if ver(): break
     say(o[:300]); time.sleep(12)
 old=ver(); say("bản cũ vừa cài", old)
-sh(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow"); a=sh(f"cmd package resolve-activity --brief -c android.intent.category.LAUNCHER {PKG}").strip().splitlines()[-1]
+for i in range(8):
+    sh(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow"); g=sh(f"appops get {PKG} REQUEST_INSTALL_PACKAGES").strip()
+    if "allow" in g: break
+    time.sleep(3)
+say("quyền cài:", g[-60:]); a=sh(f"cmd package resolve-activity --brief -c android.intent.category.LAUNCHER {PKG}").strip().splitlines()[-1]
 sh("logcat -c"); sh(f"am start -n {a}"); time.sleep(40); sh("input keyevent 3"); time.sleep(3)
 if os.environ.get("TAT"): sh("input keyevent 223")
 ok=False
@@ -22,5 +26,7 @@ for i in range(40):
     sh(f"cmd jobscheduler run -f {PKG} {7301 + i%2}"); time.sleep(6)
     if ver()==NEW: ok=True; break
 say("TỰ LÊN BẢN PHÁT HÀNH THẬT:", "ĐẠT" if ok else "CHƯA", old, "->", ver())
+def soi(w): say(w, "|", sh(f"appops get {PKG} REQUEST_INSTALL_PACKAGES").strip()[-90:], "|", sh("dumpsys power | grep -m1 mWakefulness=").strip(), "|", sh("dumpsys telecom | grep -iE 'isInCall|mCalls|In Call' | head -3").strip()[:120], "|", " ".join(x.strip()[:110] for x in sh(f"dumpsys activity activities | grep -E 'Hist .*{PKG}|topResumed|mVisibleRequested=true' | head -8").splitlines()))
+if not ok: soi("soi"); [print("LOG", l[:220], flush=True) for l in sh("logcat -d | grep -iE 'AutoUpdate|PackageInstaller|JobScheduler.*"+PKG+"|7302' | tail -25").splitlines()]
 if not ok: say(sh(f"su 0 cat /data/data/{PKG}/shared_prefs/auto_update.xml")[:600].replace("\n"," "))
 sh("input keyevent 224"); sh("wm dismiss-keyguard"); time.sleep(2); sh(f"am start -n {a}"); time.sleep(12); say("mở lại:", "có" if sh(f"pidof {PKG}").strip() else "KHÔNG", "| văng:", "có" if PKG in sh("logcat -d -b crash") else "không")
