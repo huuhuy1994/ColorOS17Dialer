@@ -39,6 +39,9 @@ class BentoTile @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     private val chevron = ImageView(context)
     private val body = LinearLayout(context).apply { orientation = VERTICAL }
     private var quick: CompoundButton? = null
+    private var act: (() -> Unit)? = null
+    /** android:checkable: công tắc đầu tiên nằm trên hàng, phần còn lại vẫn mở ra được. */
+    private val lift = attrs?.getAttributeBooleanValue(NS, "checkable", false) == true
     var isOpen = false; private set
     var onToggle: ((Boolean) -> Unit)? = null
 
@@ -65,7 +68,7 @@ class BentoTile @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         head.addView(orb); head.addView(titles); head.addView(chevron, LayoutParams(dp(18f), dp(18f)))
         head.isClickable = true; head.isFocusable = true
         head.contentDescription = titleTv.text
-        head.setOnClickListener { quick?.toggle() ?: toggle(!isOpen) }
+        head.setOnClickListener { val a = act; if (a != null) a() else if (quick != null && !lift) quick?.toggle() else toggle(!isOpen) }
         body.setPadding(dp(17f), 0, dp(17f), dp(17f))
         super.addView(head, -1, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         super.addView(body, -1, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -86,10 +89,13 @@ class BentoTile @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         return this
     }
 
+    /** Hàng này chạy một việc ngay khi chạm, không mở ra. */
+    fun onTap(run: () -> Unit): BentoTile { act = run; arrange(); return this }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         val only = body.getChildAt(0) as? CompoundButton
-        if (quick != null || only == null || body.childCount != 1 || ownTint == null && id == View.NO_ID) return
+        if (quick != null || only == null || !lift && body.childCount != 1 || ownTint == null && id == View.NO_ID) return
         body.removeView(only)
         quick = only
         only.contentDescription = titleTv.text
@@ -132,7 +138,7 @@ class BentoTile @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     }
 
     private fun arrange() {
-        val w = isOpen && quick == null
+        val w = isOpen && act == null && (quick == null || lift)
         head.orientation = HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
         head.minimumHeight = dp(64f)

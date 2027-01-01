@@ -24,7 +24,7 @@ try:
         open("/tmp/p.xml","w").write(xml); adb("push","/tmp/p.xml","/data/local/tmp/p.xml"); sh("chmod 644 /data/local/tmp/p.xml")
         say(sh(f"su 0 sh -c 'cd /data/data/{PKG} && mkdir -p shared_prefs && cat /data/local/tmp/p.xml > shared_prefs/coloros17_dialer_prefs.xml && chown -R $(stat -c %u:%g .) shared_prefs && restorecon -R shared_prefs'"))
         sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1"); time.sleep(6 if tag=="toi" else 4)
-        crash("mở "+tag); shot(f"{tag}_1_ganday"); scroll(500); shot(f"{tag}_2_cuon",2.5)
+        crash("mở "+tag); time.sleep(2); shot(f"{tag}_0_hoi") if find("Mở cài đặt") is not None else None; tap("Đóng",True,need=False); idle_frames(PKG,"gần đây"); shot(f"{tag}_1_ganday"); scroll(500); shot(f"{tag}_2_cuon",2.5)
         L=["Gần đây","Danh bạ","Khiên","Cài đặt"]
         for i,l in enumerate(L[1:],2): tap(l,True); shot(f"{tag}_{i+1}_{['','','danhba','khien','caidat'][i]}"); crash(l)
         scroll(900); shot(f"{tag}_6_caidat2")

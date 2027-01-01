@@ -106,6 +106,9 @@ class LiquidScene private constructor(view: View, private var drawable: Drawable
     private val glass = ArrayList<WeakReference<View>>()
     private val spots = WeakHashMap<View, Long>()
 
+    /** Báo khi ảnh nền vừa dựng lại, cho giao diện Compose vẽ lại kính của mình. */
+    var onBuilt: (() -> Unit)? = null
+
     private val preDraw = ViewTreeObserver.OnPreDrawListener { follow(); true }
 
     private fun build() {
@@ -123,6 +126,7 @@ class LiquidScene private constructor(view: View, private var drawable: Drawable
             setLocalMatrix(Matrix().apply { setScale(1f / scale, 1f / scale) })
         }
         glass.forEach { it.get()?.invalidate() }
+        onBuilt?.invoke()
     }
 
     /** Kính di chuyển khi cuộn thì phần nền nhìn qua kính phải đổi theo. */
@@ -145,6 +149,12 @@ class LiquidScene private constructor(view: View, private var drawable: Drawable
         host.get()?.getLocationInWindow(origin)
         if (spots.put(v, place(v)) == null) glass.add(WeakReference(v))
         out[0] = (at[0] - origin[0]).toFloat(); out[1] = (at[1] - origin[1]).toFloat()
+    }
+
+    /** Đổi toạ độ trong cửa sổ sang toạ độ của nền. */
+    internal fun offset(windowX: Float, windowY: Float, out: FloatArray) {
+        host.get()?.getLocationInWindow(origin)
+        out[0] = windowX - origin[0]; out[1] = windowY - origin[1]
     }
 
     private fun start(v: View) { v.viewTreeObserver.addOnPreDrawListener(preDraw) }
@@ -205,14 +215,16 @@ object LiquidGlass {
      */
     fun draw(
         canvas: Canvas, host: View?, box: RectF, radius: Float, top: Int, bottom: Int, glow: Int,
-        density: Float, dark: Boolean, bend: Float = 1f, shine: Float = 1f, sheen: Boolean = true
+        density: Float, dark: Boolean, bend: Float = 1f, shine: Float = 1f, sheen: Boolean = true,
+        /** Chỗ đứng của [canvas] trong cửa sổ, khi [host] không phải là khung nhìn đang vẽ. */
+        windowAt: FloatArray? = null
     ) {
         if (box.width() < 2f || box.height() < 2f) return
         val r = min(radius, min(box.width(), box.height()) / 2f)
         val solid = Color.alpha(top) > 226
         if (!solid && Build.VERSION.SDK_INT >= 33 && canBend(canvas, host)) {
             val scene = LiquidScene.of(host!!)!!
-            scene.offset(host, at)
+            if (windowAt == null) scene.offset(host, at) else scene.offset(windowAt[0], windowAt[1], at)
             LiquidShaders.bend(canvas, box, r, scene.shader!!, at[0] + box.left, at[1] + box.top, top, bottom, density, dark, bend)
         } else {
             fill.shader = LinearGradient(0f, box.top, 0f, box.bottom, top, bottom, Shader.TileMode.CLAMP)

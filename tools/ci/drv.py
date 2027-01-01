@@ -41,8 +41,17 @@ def nodes():
             c = next((n for n in ns if n.get("text") in ("Close app", "Wait")), None)
             if c is not None: x0, y0 = center(c); sh(f"input tap {x0} {y0}"); time.sleep(1.5)
             continue
-        return ns
+        # Cửa sổ ứng dụng chưa kịp trả lời thì bản chụp chỉ có thanh hệ thống và bàn phím: chụp lại
+        app = [n for n in ns if not any(k in n.get("package", "") for k in ("systemui", "inputmethod", "nexuslauncher"))]
+        if app or _ == 6: return app + [n for n in ns if "inputmethod" not in n.get("package", "") and n not in app]
+        time.sleep(1)
     return []
+def idle_frames(pkg, where):
+    """Để yên 3 giây: màn hình đứng yên thì không được vẽ liên tục."""
+    sh(f"dumpsys gfxinfo {pkg} reset"); time.sleep(3)
+    m = re.search(r"Total frames rendered: (\d+)", sh(f"dumpsys gfxinfo {pkg}")); k = int(m[1]) if m else -1
+    say(f"khung hình lúc yên ({where}): {k}")
+    if k > 45: bad(f"vẽ liên tục lúc yên ở {where}: {k} khung trong 3 giây")
 def box(n): return list(map(int, re.findall(r"-?\d+", n.get("bounds"))))
 def center(n): a = box(n); return (a[0]+a[2])//2, (a[1]+a[3])//2
 def find(text, exact=False, ns=None):

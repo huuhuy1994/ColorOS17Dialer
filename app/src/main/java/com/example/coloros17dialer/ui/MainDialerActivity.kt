@@ -1033,7 +1033,7 @@ class MainDialerActivity : AppCompatActivity() {
         // Viên trạng thái nhường chỗ cho số đang gõ, trừ khi nó là lối quay lại cuộc gọi.
         val keepCapsule = CallSessionBus.hasLiveCall()
         topCapsuleHost.alpha = if (keepCapsule) 1f else dock
-        topCapsuleHost.visibility = if (!keepCapsule && dock <= 0.01f) View.INVISIBLE else View.VISIBLE
+        topCapsuleHost.visibility = if (keepCapsule) View.VISIBLE else View.GONE
     }
 
     private fun blurPages(p: Float) {
@@ -3303,14 +3303,15 @@ class MainDialerActivity : AppCompatActivity() {
     private fun maybeAskAutoUpdate() {
         if (isFinishing || isDestroyed || !prefs.onboardingShown || !AutoUpdate.shouldAsk(this)) return
         AutoUpdate.markAsked(this)
-        LiquidGlassBottomSheet.showActions(
-            this, palette, "Để ứng dụng tự lên bản mới",
-            "Bật “Cho phép cài ứng dụng từ nguồn này” một lần. Từ đó ứng dụng tự tải và tự cài lúc bạn không dùng, không mất dữ liệu.",
-            listOf(
-                LiquidGlassBottomSheet.ActionRow(R.drawable.ic_update_cloud, "Mở cài đặt để cho phép", palette.accentEmerald) { AutoUpdate.openPermission(this) },
-                LiquidGlassBottomSheet.ActionRow(R.drawable.ic_clock_schedule, "Để sau") { }
-            )
-        )
+        val steps = com.example.coloros17dialer.ui.glass.GlassRows(this, palette).apply {
+            add(R.drawable.ic_update_cloud, "Chạm Mở cài đặt", onClick = null)
+            add(R.drawable.ic_shield_filled, "Bật “Cho phép từ nguồn này”", onClick = null)
+        }
+        val bar = com.example.coloros17dialer.ui.glass.GlassActionBar(this, palette, 60f)
+        LiquidGlassBottomSheet.showPanel(this, palette, "Để ứng dụng tự lên bản mới", "Chỉ cần làm một lần. Danh bạ, lịch sử và cài đặt giữ nguyên.", steps, bar) { dialog ->
+            bar.side(R.drawable.ic_g_close, "Đóng") { dialog.dismiss() }
+            bar.green(R.drawable.ic_update_cloud, "Mở cài đặt") { dialog.dismiss(); AutoUpdate.openPermission(this) }
+        }
     }
 
     private fun foldForSearch(text: String): String {
