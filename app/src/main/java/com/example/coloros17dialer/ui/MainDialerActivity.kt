@@ -1492,6 +1492,10 @@ class MainDialerActivity : AppCompatActivity() {
                 Gravity.TOP
             )
         )
+        // Cắt ở mép trên của khung, để thanh trượt khuất dưới tên trang thay vì đè lên chữ
+        host.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            host.clipBounds = android.graphics.Rect(-dp(24f), 0, host.width + dp(24f), host.height + dp(240f))
+        }
         var offset = 0
         var snap: android.animation.ValueAnimator? = null
 
@@ -1504,6 +1508,7 @@ class MainDialerActivity : AppCompatActivity() {
         fun moveTo(value: Int) {
             offset = value.coerceIn(-header.height, 0)
             header.translationY = offset.toFloat()
+            header.alpha = if (header.height == 0) 1f else (1f + offset * 1.25f / header.height).coerceIn(0f, 1f)
             updateClip()
         }
 
