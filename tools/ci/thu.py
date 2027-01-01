@@ -1,6 +1,7 @@
 from drv import *
 PKG="com.example.coloros17dialer"
 try:
+    quiet()
     say(adb("install","-r","-g","/tmp/out/app.apk",timeout=300))
     for p in "READ_CONTACTS WRITE_CONTACTS READ_CALL_LOG WRITE_CALL_LOG READ_PHONE_STATE CALL_PHONE POST_NOTIFICATIONS READ_PHONE_NUMBERS SEND_SMS RECORD_AUDIO ANSWER_PHONE_CALLS".split(): sh(f"pm grant {PKG} android.permission.{p}")
     names=["An Nguyễn","Bình Trần","Chi Lê","Dũng Phạm","Giang Hoàng","Hà Vũ","Khánh Đỗ","Lan Bùi","Minh Đặng","Nga Ngô","Phúc Dương","Quân Lý","Sơn Hồ","Trang Mai","Uyên Tạ","Việt Phan"]
