@@ -16,12 +16,16 @@ try:
     for mode,tag in (("yes","toi"),("no","sang")):
         sh(f"cmd uimode night {mode}"); time.sleep(1)
         sh(f"am force-stop {PKG}"); sh("logcat -b crash -c")
+        xml=f'<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="onboarding_v1_shown" value="true" /><string name="glass_theme_mode">{"light" if tag=="sang" else "smoked_slate"}</string></map>'
+        open("/tmp/p.xml","w").write(xml); adb("push","/tmp/p.xml","/data/local/tmp/p.xml"); sh("chmod 644 /data/local/tmp/p.xml")
+        say(sh(f"run-as {PKG} sh -c 'mkdir -p shared_prefs; cat /data/local/tmp/p.xml > shared_prefs/coloros17_dialer_prefs.xml'"))
         sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1"); time.sleep(6 if tag=="toi" else 4)
-        for t in ("Để sau","Bỏ qua","Đóng","Hủy","Cho phép","Allow"): tap(t,True,need=False,wait=.8) if find(t,True) is not None else None
         crash("mở "+tag); shot(f"{tag}_1_ganday"); scroll(500); shot(f"{tag}_2_cuon",0.3)
         L=["Gần đây","Danh bạ","Khiên","Cài đặt"]
         for i,l in enumerate(L[1:],2): tap(l,True); shot(f"{tag}_{i+1}_{['','','danhba','khien','caidat'][i]}"); crash(l)
         scroll(900); shot(f"{tag}_6_caidat2")
+        tap("Danh bạ",True); tap("An Nguyễn",long=True); shot(f"{tag}_8_menu",1); sh("input keyevent 4"); time.sleep(1)
+        tap("An Nguyễn"); shot(f"{tag}_9_chitiet",1); sh("input keyevent 4"); time.sleep(1); crash("danh bạ")
         tap("Gần đây",True); dock_demo(L,f"{tag}_dock")
         tap("Gần đây",True); tap("Mở bàn phím số",True); shot(f"{tag}_7_banphim",1); crash("bàn phím")
         sh("input keyevent 4")

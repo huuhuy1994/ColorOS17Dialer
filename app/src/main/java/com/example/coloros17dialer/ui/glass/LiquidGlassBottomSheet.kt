@@ -439,7 +439,7 @@ object LiquidGlassBottomSheet {
         Dialog(context).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            window?.setDimAmount(0.58f)
+            window?.setDimAmount(0.44f)
             setCancelable(true)
             setCanceledOnTouchOutside(true)
         }
@@ -453,7 +453,7 @@ object LiquidGlassBottomSheet {
         val sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18f), dp(12f), dp(18f), dp(18f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 26f, isCapsuleDock = true)
+            background = UnifiedGlassTokens.sheetSurface(palette, d, radiusDp = 30f)
         }
         // Subtle floating top grabber handle pill
         val handle = View(context).apply {
@@ -488,6 +488,7 @@ object LiquidGlassBottomSheet {
             WindowManager.LayoutParams.MATCH_PARENT
         )
         dialog.show()
+        LiquidBehind.blur(dialog)
         UnifiedGlassTokens.springRevealView(sheet, slideFromY = 56f * d, startScale = 0.96f)
     }
 }

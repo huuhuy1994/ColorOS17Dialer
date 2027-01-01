@@ -171,7 +171,7 @@ private object LiquidLens {
             float2 off = -outward(p, h, radius) * bend * refr.y;
             half4 c = content.eval(xy + off);
             if (chroma > 0.0 && t > 0.0) {
-                float2 e = off * 0.16 * chroma;
+                float2 e = off * 0.07 * chroma;
                 c.r = content.eval(xy + off + e).r;
                 c.b = content.eval(xy + off - e).b;
             }
@@ -284,12 +284,14 @@ internal class LiquidGlassPainter(private val host: View) {
     /** Viền sáng ở góc trên trái và dưới phải, tối dần ở hai góc còn lại, kèm quầng sáng mỏng bên trong mép. */
     fun edge(canvas: Canvas, box: RectF, radius: Float, bright: Int, dim: Int, strength: Float) {
         if (strength <= 0.01f) return
-        val wide = 5f * d
-        glow.strokeWidth = wide
-        glow.color = LiquidStyle.alpha(bright, Color.alpha(bright) / 255f * 0.13f * strength)
-        tmp.set(box); tmp.inset(wide / 2, wide / 2)
-        canvas.drawRoundRect(tmp, radius - wide / 2, radius - wide / 2, glow)
-        val line = 1.05f * d
+        glow.color = LiquidStyle.alpha(bright, Color.alpha(bright) / 255f * 0.05f * strength)
+        for (i in 1..GLOW_STEPS) {
+            val wide = 1.3f * d * i
+            glow.strokeWidth = wide
+            tmp.set(box); tmp.inset(wide / 2, wide / 2)
+            canvas.drawRoundRect(tmp, radius - wide / 2, radius - wide / 2, glow)
+        }
+        val line = 0.85f * d
         rim.strokeWidth = line
         val hi = LiquidStyle.alpha(bright, Color.alpha(bright) / 255f * strength)
         val lo = LiquidStyle.alpha(dim, Color.alpha(dim) / 255f * strength)
@@ -300,6 +302,8 @@ internal class LiquidGlassPainter(private val host: View) {
         tmp.set(box); tmp.inset(line / 2, line / 2)
         canvas.drawRoundRect(tmp, radius - line / 2, radius - line / 2, rim)
     }
+
+    private companion object { const val GLOW_STEPS = 5 }
 
     /** Vẽ phần nền chưa làm mờ cộng thân kính, để giọt kính nhìn xuyên qua cả hai. */
     @RequiresApi(31)
@@ -588,7 +592,7 @@ class LiquidDockView @JvmOverloads constructor(context: Context, attrs: Attribut
             canvas.save(); canvas.clipPath(lensPath); canvas.scale(k, k, cx, cy); drawTabs(canvas, true); canvas.restore()
         }
         if (p > 0.01f) {
-            lensShade.color = LiquidStyle.alpha(Color.WHITE, 0.035f * p)
+            lensShade.color = LiquidStyle.alpha(if (Color.luminance(style.content) > 0.5f) Color.BLACK else Color.WHITE, 0.05f * p)
             canvas.drawRoundRect(lens, lr, lr, lensShade)
             val dark = Color.luminance(style.content) > 0.5f
             val hi = if (dark) LiquidStyle.alpha(Color.WHITE, 0.82f) else LiquidStyle.alpha(Color.WHITE, 1f)
@@ -620,7 +624,7 @@ class LiquidDockView @JvmOverloads constructor(context: Context, attrs: Attribut
         rec.save(); rec.scale(k, k, cx, cy); drawTabs(rec, true); rec.restore()
         n.endRecording()
         val box = RectF(lens).apply { offset(-l.toFloat(), -t.toFloat()) }
-        n.setRenderEffect(LiquidLens.effect(box, lr, 11f * d * p, 13f * d * p, 1f))
+        n.setRenderEffect(LiquidLens.effect(box, lr, 9f * d * p, 8f * d * p, 1f))
         canvas.drawRenderNode(n)
     }
 
@@ -706,8 +710,8 @@ class LiquidSurfaceDrawable(
     private val glowStrength: Float = 1f
 ) : Drawable() {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f * density }
-    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = (0.95f * density).coerceAtLeast(1f) }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = (0.85f * density).coerceAtLeast(1f) }
     private val box = RectF()
     private val inner = RectF()
 
@@ -721,16 +725,20 @@ class LiquidSurfaceDrawable(
             intArrayOf(rimBright, rimDim, rimDim, LiquidStyle.alpha(rimBright, Color.alpha(rimBright) / 255f * 0.55f)),
             floatArrayOf(0f, 0.42f, 0.7f, 1f), Shader.TileMode.MIRROR
         )
-        glow.color = LiquidStyle.alpha(rimBright, Color.alpha(rimBright) / 255f * 0.12f * glowStrength)
+        glow.color = LiquidStyle.alpha(rimBright, Color.alpha(rimBright) / 255f * 0.045f * glowStrength)
     }
 
     override fun draw(canvas: Canvas) {
         if (box.isEmpty) return
         val r = min(radiusPx, min(box.width(), box.height()) / 2)
         canvas.drawRoundRect(box, r, r, fill)
-        val g = glow.strokeWidth / 2
-        inner.set(box); inner.inset(g, g)
-        if (glowStrength > 0f && inner.width() > 0 && inner.height() > 0) canvas.drawRoundRect(inner, (r - g).coerceAtLeast(0f), (r - g).coerceAtLeast(0f), glow)
+        if (glowStrength > 0f && Color.alpha(glow.color) > 0) for (i in 1..3) {
+            val g = 0.8f * density * i
+            inner.set(box); inner.inset(g, g)
+            if (inner.width() <= 0 || inner.height() <= 0) break
+            glow.strokeWidth = g * 2
+            canvas.drawRoundRect(inner, (r - g).coerceAtLeast(0f), (r - g).coerceAtLeast(0f), glow)
+        }
         val s = rim.strokeWidth / 2
         inner.set(box); inner.inset(s, s)
         canvas.drawRoundRect(inner, (r - s).coerceAtLeast(0f), (r - s).coerceAtLeast(0f), rim)
@@ -745,4 +753,34 @@ class LiquidSurfaceDrawable(
     override fun setColorFilter(colorFilter: ColorFilter?) { fill.colorFilter = colorFilter }
     @Deprecated("Deprecated in Java")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/** Làm mờ màn hình phía sau trong lúc một bảng kính mở bằng Dialog, để chữ phía sau không lẫn vào bảng. */
+object LiquidBehind {
+    private val open = java.util.WeakHashMap<View, Int>()
+
+    /** Gọi ngay sau khi [dialog] đã hiện. Tự gỡ khi bảng đóng. */
+    fun blur(dialog: android.app.Dialog, radiusDp: Float = 12f) {
+        if (Build.VERSION.SDK_INT < 31 || LiquidEnv.reduced(dialog.context)) return
+        val content = activity(dialog.context)?.findViewById<View>(android.R.id.content) ?: return
+        val sheet = dialog.window?.decorView ?: return
+        val r = radiusDp * content.resources.displayMetrics.density
+        open[content] = (open[content] ?: 0) + 1
+        content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        sheet.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                v.removeOnAttachStateChangeListener(this)
+                val left = (open[content] ?: 1) - 1
+                open[content] = left
+                if (left <= 0) content.setRenderEffect(null)
+            }
+        })
+    }
+
+    private tailrec fun activity(c: Context?): android.app.Activity? = when (c) {
+        is android.app.Activity -> c
+        is android.content.ContextWrapper -> activity(c.baseContext)
+        else -> null
+    }
 }

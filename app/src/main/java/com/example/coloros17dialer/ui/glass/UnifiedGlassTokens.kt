@@ -257,6 +257,17 @@ object UnifiedGlassTokens {
         rimStrength = rimStrength
     )
 
+    /** Mặt bảng trượt và hộp nổi: lớp lót gần đặc bên dưới mặt kính, để chữ phía sau không lẫn vào dù người dùng chỉnh kính trong tới đâu. */
+    fun sheetSurface(palette: Palette, density: Float, radiusDp: Float): Drawable = android.graphics.drawable.LayerDrawable(
+        arrayOf(
+            android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = radiusDp * density
+                setColor(if (palette.isDark) Color.argb(226, 26, 36, 43) else Color.argb(232, 244, 248, 253))
+            },
+            glassCard(palette, density, radiusDp)
+        )
+    )
+
     fun luminousActionButton(
         topColor: Int,
         bottomColor: Int,
