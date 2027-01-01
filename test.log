@@ -1,0 +1,41 @@
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:checkDebugAarMetadata
+> Task :app:generateDebugResValues
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebug
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:processDebugManifestForPackage
+> Task :app:mergeDebugResources
+> Task :app:processDebugResources
+
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/ColorOS17Dialer/ColorOS17Dialer/app/src/main/java/com/example/coloros17dialer/ui/glass/GlassKeypadView.kt:127:55 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/ColorOS17Dialer/ColorOS17Dialer/app/src/main/java/com/example/coloros17dialer/ui/glass/GlassKeypadView.kt:342:56 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/ColorOS17Dialer/ColorOS17Dialer/app/src/main/java/com/example/coloros17dialer/ui/glass/LiquidGlassKit.kt:366:54 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/ColorOS17Dialer/ColorOS17Dialer/app/src/main/java/com/example/coloros17dialer/ui/glass/LiquidLayout.kt:177:57 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+
+> Task :app:compileDebugJavaWithJavac
+Note: /home/runner/work/ColorOS17Dialer/ColorOS17Dialer/app/src/main/java/com/example/coloros17dialer/core/update/AutoUpdate.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :app:processDebugJavaRes
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:compileDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+> Task :app:testDebugUnitTest
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_5-1798818112418.json
+
+BUILD SUCCESSFUL in 13s
+23 actionable tasks: 23 executed

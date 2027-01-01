@@ -1,0 +1,12 @@
+[   14s] Performing Streamed Install
+Success
+
+[  100s] SELinux: Loaded file context from:
+		/system/etc/selinux/plat_file_contexts
+		/system_ext/etc/selinux/system_ext_file_contexts
+		/product/etc/selinux/product_file_contexts
+		/vendor/etc/selinux/vendor_file_contexts
+		/odm/etc/selinux/odm_file_contexts
+
+[  121s] [('', 'Gọi An Nguyễn'), ('A', ''), ('An Nguyễn', ''), ('', 'Gọi Chi Lê'), ('C', ''), ('Chi Lê', ''), ('', 'Cuộc nhỡ'), ('Cuộc nhỡ', ''), ('', 'Danh bạ'), ('Danh bạ', ''), ('', 'Tìm hoặc gọi'), ('Tìm hoặc gọi', ''), ('', 'Bật chế độ tập trung'), ('', 'Bàn phím'), ('', 'Gọi An Nguyễn'), ('A', ''), ('', 'Gọi Chi Lê'), ('C', ''), ('', 'Cuộc nhỡ'), ('', 'Danh bạ'), ('', 'Bàn phím'), ('', 'Gọi An Nguyễn'), ('A', ''), ('An Nguyễn', ''), ('', 'Gọi Chi Lê'), ('C', ''), ('Chi Lê', ''), ('', 'Cuộc nhỡ'), ('Cuộc nhỡ', ''), ('', 'Tìm hoặc gọi'), ('', 'Bật chế độ tập trung'), ('', 'Bàn phím'), ('3:47', '3:47\u202fPM'), ('', 'Android System notification: '), ('', 'Wifi signal full.'), ('', 'T-Mobile, signal full.'), ('', 'Battery charging, 100 percent.')]
+[  166s] PROBLEMS: không có

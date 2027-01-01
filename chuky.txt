@@ -1,0 +1,3 @@
+V2 Signer: certificate SHA-256 digest: 6dabb05a742b9d6a739fb4a363e15e3f034c150c191d7c727238f0298a792298
+package: name='com.example.coloros17dialer' versionCode='50469' versionName='6.0.129' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+application-label:'Điện thoại'
