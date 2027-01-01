@@ -77,26 +77,7 @@ object FloatingGlassContextPopup {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(11f), dp(11f), dp(11f), dp(9f))
-            // Opaque backing under the glass so list text behind never
-            // bleeds through, regardless of the user's glass opacity setting.
-            background = android.graphics.drawable.LayerDrawable(
-                arrayOf(
-                    android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = dp(22f).toFloat()
-                        setColor(
-                            if (palette.isDark) Color.argb(178, 18, 42, 48)
-                            else Color.argb(72, 255, 255, 255)
-                        )
-                    },
-                    UnifiedGlassTokens.glassCard(
-                        palette = palette,
-                        density = d,
-                        radiusDp = 22f,
-                        tintColor = if (palette.isDark) palette.bgMid else palette.surfaceTop,
-                        tintStrength = 0.52f
-                    )
-                )
-            )
+            background = UnifiedGlassTokens.sheetSurface(palette, d, radiusDp = 24f)
             elevation = dp(12f).toFloat()
             isClickable = true
             isFocusable = true
@@ -309,5 +290,6 @@ object FloatingGlassContextPopup {
             }
         }
         dialog.show()
+        LiquidBehind.blur(dialog)
     }
 }

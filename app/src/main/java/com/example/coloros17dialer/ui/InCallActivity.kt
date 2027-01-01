@@ -738,8 +738,8 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
             visibility = View.GONE
-            background = UnifiedGlassTokens.keypadSheetSurface(palette, d, 34f)
-            setPadding(dp(10f), dp(14f), dp(10f), dp(10f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 36f)
+            setPadding(dp(14f), dp(14f), dp(14f), dp(16f))
         }
 
         activeGridContainer = LinearLayout(this).apply {
@@ -779,7 +779,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
                         if (idx < rowItems.lastIndex) marginEnd = dp(11f)
                     }
-                    background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f)
+                    background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 24f)
                     contentDescription = label
                     setOnClickListener {
                         vibrateOnce(14L)
@@ -1095,7 +1095,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         if (tile.tag == active) return
         tile.tag = active
         tile.background = UnifiedGlassTokens.glassCard(
-            palette, resources.displayMetrics.density, radiusDp = 18f,
+            palette, resources.displayMetrics.density, radiusDp = 24f,
             tintColor = if (active) palette.accentEmerald else null,
             tintStrength = 0.26f
         )
@@ -1831,10 +1831,15 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     avatarView.background = CircleBitmapDrawable(bitmap)
                 } else {
                     avatarView.text = contactName.trim().firstOrNull()?.uppercase() ?: "?"
-                    avatarView.background = UnifiedGlassTokens.glassCard(
-                        palette, resources.displayMetrics.density, radiusDp = 48f,
-                        tintColor = palette.accentEmerald, tintStrength = 0.7f
-                    )
+                    // Lót đặc bên dưới để hình khiên phía sau không lẫn vào chữ cái
+                    val base = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(androidx.core.graphics.ColorUtils.blendARGB(palette.accentEmerald, Color.BLACK, 0.34f))
+                    }
+                    avatarView.background = android.graphics.drawable.LayerDrawable(arrayOf(base, UnifiedGlassTokens.glassCard(
+                        palette, resources.displayMetrics.density, radiusDp = 60f,
+                        tintColor = palette.accentEmerald, tintStrength = 0.5f
+                    )))
                 }
                 avatarView.visibility = View.VISIBLE
             }

@@ -14,7 +14,7 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 
 /**
- * 120Hz Spring-Physics Liquid Glass Switch (Emerald/Cobalt active glow + elastic thumb).
+ * Công tắc kính lỏng: núm dạng viên thuốc. Khi chạm, núm nở ra và trong dần như giọt kính trên dock, thả tay thì đặc lại.
  */
 class LiquidGlassSwitch @JvmOverloads constructor(
     context: Context,
@@ -28,6 +28,10 @@ class LiquidGlassSwitch @JvmOverloads constructor(
             field = value
             springThumbTo(if (value) 100f else 0f)
         }
+
+    /** Màu rãnh khi tắt, đổi theo nền sáng hoặc tối. */
+    private val offColor: Int
+        get() = if (UnifiedGlassTokens.darkNow) 0xFF5A6672.toInt() else 0xFFB4C0CF.toInt()
 
     var onCheckedChanged: ((Boolean) -> Unit)? = null
 
@@ -46,6 +50,21 @@ class LiquidGlassSwitch @JvmOverloads constructor(
         color = Color.WHITE
     }
     private val trackRect = RectF()
+    private val thumbRect = RectF()
+    private val thumbRim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val press = LiquidSpring(520f, 0.62f)
+    private var lastFrame = 0L
+    private var animating = false
+    private val frame = object : Runnable {
+        override fun run() {
+            val now = System.nanoTime()
+            press.step(if (lastFrame == 0L) 0.008f else ((now - lastFrame) / 1e9f).coerceIn(0.001f, 0.034f))
+            lastFrame = now
+            invalidate()
+            if (press.target == 0f && press.resting(0.002f)) { press.snap(0f); animating = false; lastFrame = 0L }
+            else postOnAnimation(this)
+        }
+    }
 
     init {
         isClickable = true
@@ -60,6 +79,13 @@ class LiquidGlassSwitch @JvmOverloads constructor(
         isChecked = checked
         thumbPos = if (checked) 1f else 0f
         invalidate()
+    }
+
+    override fun setPressed(pressed: Boolean) {
+        super.setPressed(pressed)
+        if (LiquidEnv.reduceMotion) return
+        press.target = if (pressed) 1f else 0f
+        if (!animating) { animating = true; postOnAnimation(frame) }
     }
 
     private fun springThumbTo(target100: Float) {
@@ -80,6 +106,8 @@ class LiquidGlassSwitch @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         springAnim?.cancel()
+        removeCallbacks(frame)
+        animating = false; lastFrame = 0L; press.snap(0f)
         super.onDetachedFromWindow()
     }
 
@@ -96,28 +124,47 @@ class LiquidGlassSwitch @JvmOverloads constructor(
 
         trackRect.set(d * 0.6f, d * 0.6f, w - d * 0.6f, h - d * 0.6f)
 
-        val offTop = Color.argb(190, 44, 58, 76)
-        val offBot = Color.argb(190, 26, 36, 48)
-        val onTop = Color.parseColor("#25E0A0")
-        val onBot = Color.parseColor("#0EA571")
-
-        val topCol = UnifiedGlassTokens.blendColor(offTop, onTop, thumbPos)
-        val botCol = UnifiedGlassTokens.blendColor(offBot, onBot, thumbPos)
-
-        trackPaint.shader = LinearGradient(0f, 0f, 0f, h, topCol, botCol, Shader.TileMode.CLAMP)
+        val dark = Color.luminance(offColor) < 0.5f
+        trackPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            LiquidStyle.mix(offColor, 0xFF25D89B.toInt(), thumbPos).let { LiquidStyle.alpha(it, 0.62f + 0.38f * thumbPos) },
+            LiquidStyle.mix(offColor, 0xFF10B17C.toInt(), thumbPos).let { LiquidStyle.alpha(it, 0.50f + 0.50f * thumbPos) },
+            Shader.TileMode.CLAMP
+        )
         canvas.drawRoundRect(trackRect, r, r, trackPaint)
-
-        rimPaint.color = Color.argb((75 + thumbPos * 85).toInt(), 210, 242, 238)
+        rimPaint.shader = LinearGradient(
+            0f, 0f, w, h,
+            intArrayOf(Color.argb(if (dark) 120 else 200, 255, 255, 255), Color.argb(18, 255, 255, 255), Color.argb(70, 255, 255, 255)),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+        )
         canvas.drawRoundRect(trackRect, r, r, rimPaint)
 
-        val pad = 3.2f * d
-        val thumbR = (h - pad * 2f) * 0.5f
-        val minCx = pad + thumbR
-        val maxCx = w - pad - thumbR
-        val cx = minCx + (maxCx - minCx) * thumbPos
+        val p = press.value
+        val pad = 3f * d
+        val thumbH = (h - pad * 2f) + (pad * 2f - 0.6f * d) * p.coerceIn(0f, 1f)
+        val thumbW = 26f * d + 6f * d * p
+        val minCx = pad + 13f * d
+        val maxCx = w - pad - 13f * d
+        val cx = (minCx + (maxCx - minCx) * thumbPos).coerceIn(thumbW / 2 + 0.3f * d, w - thumbW / 2 - 0.3f * d)
         val cy = h * 0.5f
-
-        canvas.drawCircle(cx, cy + d * 1.1f, thumbR, thumbShadowPaint)
-        canvas.drawCircle(cx, cy, thumbR, thumbPaint)
+        thumbRect.set(cx - thumbW / 2, cy - thumbH / 2, cx + thumbW / 2, cy + thumbH / 2)
+        val tr = thumbH / 2
+        val solid = 1f - 0.72f * p.coerceIn(0f, 1f)
+        if (p < 0.6f) {
+            thumbShadowPaint.alpha = (58 * (1f - p.coerceIn(0f, 0.6f) / 0.6f)).toInt()
+            thumbRect.offset(0f, d); canvas.drawRoundRect(thumbRect, tr, tr, thumbShadowPaint); thumbRect.offset(0f, -d)
+        }
+        thumbPaint.color = Color.argb((255 * solid).toInt(), 255, 255, 255)
+        canvas.drawRoundRect(thumbRect, tr, tr, thumbPaint)
+        if (p > 0.02f) {
+            thumbRim.strokeWidth = 1.1f * d
+            thumbRim.shader = LinearGradient(
+                thumbRect.left, thumbRect.top, thumbRect.right, thumbRect.bottom,
+                intArrayOf(Color.argb((235 * p.coerceIn(0f, 1f)).toInt(), 255, 255, 255), Color.argb((50 * p.coerceIn(0f, 1f)).toInt(), 255, 255, 255), Color.argb((190 * p.coerceIn(0f, 1f)).toInt(), 255, 255, 255)),
+                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+            )
+            thumbRect.inset(0.55f * d, 0.55f * d)
+            canvas.drawRoundRect(thumbRect, tr, tr, thumbRim)
+        }
     }
 }

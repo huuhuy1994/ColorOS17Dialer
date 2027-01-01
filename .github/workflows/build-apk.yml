@@ -1,15 +1,20 @@
-name: Build ColorOS 17 Slate Glass Dialer APK
+name: Build ColorOS 17 Dialer APK
 
 on:
   push:
-    branches: [ "main", "master" ]
-    tags: [ "v*" ]
+    branches: [ main ]
+    paths-ignore: [ '**.md' ]
   pull_request:
-    branches: [ "main", "master" ]
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# Mỗi lần đổi mã trên main là một bản phát hành: ứng dụng trên máy tự thấy và tự cập nhật.
+concurrency:
+  group: phat-hanh-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -51,8 +56,8 @@ jobs:
       - name: Package Output APKs
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/ColorOS17-Dialer-v5.3.${{ github.run_number }}-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk dist/ColorOS17-Dialer-v5.3.${{ github.run_number }}-signed.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/ColorOS17-Dialer-v6.0.${{ github.run_number }}-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/ColorOS17-Dialer-v6.0.${{ github.run_number }}-signed.apk
           ls -lh dist/
 
       - name: Upload APK Artifacts
@@ -61,9 +66,8 @@ jobs:
           name: ColorOS17-Dialer-APKs
           path: dist/*.apk
 
-      - name: Publish GitHub Release on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*.apk
-          generate_release_notes: true
+      - name: Phát hành để ứng dụng tự cập nhật
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/phat-hanh.sh app/build/outputs/apk/release/app-release.apk ColorOS17-Dialer 6dabb05a742b9d6a739fb4a363e15e3f034c150c191d7c727238f0298a792298

@@ -45,7 +45,7 @@ class PostCallTagActivity : AppCompatActivity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 24f, isCapsuleDock = true)
+            background = UnifiedGlassTokens.sheetSurface(palette, d, radiusDp = 28f)
             setOnClickListener { /* consume */ }
         }
 

@@ -271,6 +271,13 @@ object ContactDetailDialog {
         dialog.window?.apply {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setBackgroundDrawable(ColorDrawable(palette.bgBottom))
+            // Nền tràn ra sau thanh trạng thái, biểu tượng hệ thống đổi màu theo nền sáng hay tối
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(this, false)
+            @Suppress("DEPRECATION") run { statusBarColor = android.graphics.Color.TRANSPARENT; navigationBarColor = android.graphics.Color.TRANSPARENT }
+            androidx.core.view.WindowCompat.getInsetsController(this, decorView).apply {
+                isAppearanceLightStatusBars = !palette.isDark
+                isAppearanceLightNavigationBars = !palette.isDark
+            }
         }
         dialog.show()
     }
