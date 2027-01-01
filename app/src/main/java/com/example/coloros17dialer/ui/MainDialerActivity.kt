@@ -23,7 +23,6 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.text.Editable
-import android.text.format.DateUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
@@ -78,7 +77,9 @@ import com.example.coloros17dialer.service.MissedCallNotifier
 import com.example.coloros17dialer.core.t9.VietnameseT9Matcher
 import com.example.coloros17dialer.core.update.AutoUpdate
 import com.example.coloros17dialer.ui.glass.BentoLayout
+import com.example.coloros17dialer.ui.glass.ReminderSheet
 import com.example.coloros17dialer.ui.glass.liquidSegment
+import com.example.coloros17dialer.core.util.CallTimeText
 import com.example.coloros17dialer.core.util.AppIconManager
 import com.example.coloros17dialer.core.util.AppShortcutPublisher
 import com.example.coloros17dialer.core.util.MultiMessengerLauncher
@@ -125,7 +126,6 @@ class MainDialerActivity : AppCompatActivity() {
         private const val STATE_TAB = "state_tab"
 
         /** Mã nạp thẻ, mã dịch vụ có thể rất dài nên không giới hạn ngắn như số điện thoại. */
-        private const val MAX_DIAL_LENGTH = 48
 
         /** Ký tự được phép quay: dấu "," là nghỉ, dấu ";" là chờ xác nhận rồi mới gửi tiếp. */
         private const val DIALABLE_CHARS = "0123456789+*#,;"
@@ -145,18 +145,15 @@ class MainDialerActivity : AppCompatActivity() {
     private lateinit var glassStage: LiquidBackdrop
     private lateinit var bottomFadeScrim: View
 
-    // Sliding 120Hz Keypad Drawer + Scrim + Morphing Floating Pill Dock
-    private lateinit var keypadScrimView: View
-    private lateinit var keypadDrawerSheet: LinearLayout
+    // Màn hình quay số phủ lên các trang; dock nhường chỗ cho thanh Gọi khi nó mở
+    private lateinit var keypadScreen: KeypadScreen
     private lateinit var bottomDockRow: LinearLayout
     private lateinit var floatingDock: FloatingGlassDockView
     private lateinit var dialpadTriggerBtn: FrameLayout
     private lateinit var dialpadTriggerIcon: ImageView
     private var isKeypadOpen = false
-    private var dockMorphProgress = 0f
-    private var dockMorphAnim: SpringAnimation? = null
-    private var blurMorphAnim: SpringAnimation? = null
-    private var currentBlurProgress = 0f
+    private var keypadProgress = 0f
+    private var keypadAnim: SpringAnimation? = null
     private var lastAppliedBlurStep = -1
 
     // Persistent 3 Tab Pages (0 = Cuộc gọi, 1 = Danh bạ, 2 = Khiên AI)
@@ -182,11 +179,6 @@ class MainDialerActivity : AppCompatActivity() {
 
     // Live UI bindings
     private val dialedDigits = StringBuilder()
-    private var keypadDigitsTv: TextView? = null
-    private var keypadMatchPill: LinearLayout? = null
-    private var keypadMatchIcon: ImageView? = null
-    private var keypadMatchTv: TextView? = null
-    private var keypadRefreshFn: (() -> Unit)? = null
 
     private var recentFilterIndex = 0
     private var recentSearchQuery = ""
@@ -248,8 +240,6 @@ class MainDialerActivity : AppCompatActivity() {
     private var returningToCall = false
     private var listClearancePx = 0
     private var onboardingCardHost: FrameLayout? = null
-    private var keypadCallLabelTv: TextView? = null
-    private var keypadCallHintTv: TextView? = null
     private val callStateListener = object : CallSessionBus.Listener {
         override fun onCallUpdated(call: android.telecom.Call?, state: Int) {
             runOnUiThread { updateDynamicCapsuleStatus() }
@@ -267,7 +257,6 @@ class MainDialerActivity : AppCompatActivity() {
 
     /** Số SIM đang dùng, đọc lại mỗi khi mở app để không phải hỏi hệ thống ở từng phím bấm. */
     private var simCount = 0
-    private val notesT9Cache = HashMap<String, String>()
     private var observersRegistered = false
     private val delayedRefresh = Runnable { if (!isFinishing && !isDestroyed) refreshDataAsync() }
     private val dataObserver = object : android.database.ContentObserver(Handler(Looper.getMainLooper())) {
@@ -404,10 +393,7 @@ class MainDialerActivity : AppCompatActivity() {
             override fun handleOnBackProgressed(backEvent: BackEventCompat) {
                 val p = backEvent.progress.coerceIn(0f, 1f)
                 if (isKeypadOpen) {
-                    val sheetH = keypadDrawerSheet.height.toFloat().takeIf { it > 0f } ?: dp(380f).toFloat()
-                    keypadDrawerSheet.translationY = sheetH * p * 0.55f
-                    applyBlurFraction(1f - p * 0.55f)
-                    applyDockMorphFraction(1f - p * 0.55f)
+                    applyKeypadProgress(1f - p * 0.4f)
                 } else if (currentTab != 0) {
                     val activePage = tabPages[currentTab] ?: return
                     val s = 1f - 0.055f * p
@@ -420,9 +406,7 @@ class MainDialerActivity : AppCompatActivity() {
 
             override fun handleOnBackCancelled() {
                 if (isKeypadOpen) {
-                    animateBlurTo(1f)
-                    animateDockMorphTo(1f)
-                    UnifiedGlassTokens.springTo(keypadDrawerSheet, DynamicAnimation.TRANSLATION_Y, 0f, 290f, 0.80f)
+                    animateKeypadTo(1f)
                 } else if (currentTab != 0) {
                     val activePage = tabPages[currentTab] ?: return
                     UnifiedGlassTokens.springTo(activePage, DynamicAnimation.SCALE_X, 1f, 300f, 0.80f)
@@ -471,7 +455,7 @@ class MainDialerActivity : AppCompatActivity() {
         setIntent(intent)
         if (handleIncomingDialIntent(intent)) {
             openTab(0)
-            keypadRefreshFn?.invoke()
+            keypadScreen.refresh()
             setKeypadOpen(true, animate = true)
         }
     }
@@ -479,8 +463,7 @@ class MainDialerActivity : AppCompatActivity() {
     override fun onDestroy() {
         mainUiHandler.removeCallbacksAndMessages(null)
         if (observersRegistered) contentResolver.unregisterContentObserver(dataObserver)
-        dockMorphAnim?.cancel()
-        blurMorphAnim?.cancel()
+        keypadAnim?.cancel()
         ioExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -512,8 +495,8 @@ class MainDialerActivity : AppCompatActivity() {
         if (sims != simCount) {
             simCount = sims
             simPillRefreshFn?.invoke()
-            updateKeypadCallLabels()
         }
+        if (::keypadScreen.isInitialized) keypadScreen.reassess()
         registerDataObservers()
         updateDynamicCapsuleStatus()
         refreshShieldStats()
@@ -591,7 +574,7 @@ class MainDialerActivity : AppCompatActivity() {
                 applyContactsFilter()
                 refreshFavoritesStrip()
                 refreshRecentBlockedCard()
-                keypadRefreshFn?.invoke()
+                keypadScreen.refresh()
                 refreshShieldStats()
             }
         }
@@ -745,8 +728,12 @@ class MainDialerActivity : AppCompatActivity() {
         }
 
         rootFrame = FrameLayout(this).apply { clipChildren = false }
-        glassStage = LiquidBackdrop(this).apply {
-            background = UnifiedGlassTokens.screenBackdrop(palette)
+        glassStage = LiquidBackdrop(this)
+        UnifiedGlassTokens.attachScreen(glassStage, palette)
+        com.example.coloros17dialer.ui.glass.BentoTile.skin = { _ ->
+            com.example.coloros17dialer.ui.glass.TileSkin(
+                { rPx -> UnifiedGlassTokens.glassCard(palette, d, radiusDp = rPx / d) }, palette.textPrimary, palette.textSecondary, palette.accentEmerald, palette.isDark
+            )
         }
         rootFrame.addView(
             glassStage,
@@ -813,31 +800,12 @@ class MainDialerActivity : AppCompatActivity() {
             }
         }
 
-        // 2B. Tap-outside-to-dismiss scrim above the sliding keypad
-        keypadScrimView = View(this).apply {
-            setBackgroundColor(Color.argb(if (palette.isDark) 42 else 24, 0, 0, 0))
-            alpha = if (isKeypadOpen) 1f else 0f
-            visibility = if (isKeypadOpen) View.VISIBLE else View.GONE
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-            setOnClickListener {
-                if (isKeypadOpen) {
-                    triggerHaptic()
-                    setKeypadOpen(false, animate = true)
-                }
-            }
-        }
-
-        // 3. Sliding 120Hz Smoked Liquid Glass T9 Keypad Drawer
-        keypadDrawerSheet = buildSlidingKeypadDrawer(d)
-        keypadDrawerSheet.visibility = if (isKeypadOpen) View.VISIBLE else View.GONE
+        // 3. Màn hình quay số
+        keypadScreen = buildKeypadScreen()
+        keypadScreen.visibility = if (isKeypadOpen) View.VISIBLE else View.GONE
 
         // 4. Floating Pill Bottom Dock ("viên thuốc" 3 tabs: Cuộc gọi · Danh bạ · Khiên AI)
-        //    When keypad is closed: paired beside the circular Dialpad Trigger Orb.
-        //    When keypad opens: circular orb smoothly collapses away so the centered pill dock
-        //    sits cleanly beneath the single keypad collapse chevron (zero duplicate button!).
+        //    Mở bàn phím thì cả dock lẫn nút tròn mờ đi, thanh Gọi hiện ra đúng chỗ đó.
         bottomDockRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1010,9 +978,11 @@ class MainDialerActivity : AppCompatActivity() {
                 Gravity.BOTTOM
             )
         )
-        glassStage.addView(keypadScrimView)
         glassStage.addView(redialCard)
-        glassStage.addView(keypadDrawerSheet)
+        glassStage.addView(
+            keypadScreen,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
         rootFrame.addView(topCapsuleHost)
         rootFrame.addView(bottomDockRow)
 
@@ -1023,12 +993,12 @@ class MainDialerActivity : AppCompatActivity() {
 
             (topCapsuleHost.layoutParams as FrameLayout.LayoutParams).topMargin = insetTopPx + dp(2f)
             (autoRedialBanner?.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin = insetBottomPx + dp(92f)
-            pageHost.setPadding(0, insetTopPx + dp(42f), 0, 0)
+            pageHost.setPadding(0, insetTopPx + dp(if (CallSessionBus.hasLiveCall()) 44f else 8f), 0, 0)
             (bottomFadeScrim.layoutParams as FrameLayout.LayoutParams).height = insetBottomPx + dp(130f)
             listClearancePx = insetBottomPx + dp(96f)
             tabPages.forEach { page -> if (page != null) applyBottomClearance(page, listClearancePx) }
             (bottomDockRow.layoutParams as FrameLayout.LayoutParams).bottomMargin = insetBottomPx + dp(10f)
-            keypadDrawerSheet.setPadding(dp(16f), dp(10f), dp(16f), insetBottomPx + dp(84f))
+            keypadScreen.setInsets(insetTopPx, insetBottomPx)
 
             rootFrame.requestLayout()
             insets
@@ -1036,196 +1006,78 @@ class MainDialerActivity : AppCompatActivity() {
 
         setContentView(rootFrame)
         ViewCompat.requestApplyInsets(rootFrame)
-        applyDockMorphFraction(if (isKeypadOpen) 1f else 0f)
-        applyBlurFraction(if (isKeypadOpen) 1f else 0f)
+        lastAppliedBlurStep = -1
+        applyKeypadProgress(if (isKeypadOpen) 1f else 0f)
         updateDynamicCapsuleStatus()
         refreshDataAsync()
     }
 
     /**
-     * Progressive 120Hz GPU Blur synced smoothly to keypad open/close/drag progress (0f..1f).
-     * Quantized in 1.5px steps to avoid GPU shader churn while keeping liquid-smooth transitions.
+     * Một giá trị 0..1 điều khiển mọi thứ khi mở, đóng hoặc kéo bàn phím: các trang mờ dần rồi bị che,
+     * dock nhường chỗ cho thanh Gọi, tấm phím trồi lên.
      */
-    private fun applyBlurFraction(progress: Float) {
-        val clamped = progress.coerceIn(0f, 1f)
-        currentBlurProgress = clamped
+    private fun applyKeypadProgress(progress: Float) {
+        val p = progress.coerceIn(0f, 1f)
+        keypadProgress = p
+        if (!::keypadScreen.isInitialized || !::bottomDockRow.isInitialized) return
+        keypadScreen.setProgress(p)
 
-        if (::keypadScrimView.isInitialized) {
-            keypadScrimView.alpha = clamped
-            keypadScrimView.visibility = if (clamped > 0.01f) View.VISIBLE else View.GONE
-        }
+        val covered = p > 0.996f
+        pageHost.visibility = if (covered) View.INVISIBLE else View.VISIBLE
+        if (!covered) blurPages(p)
 
-        if (!::pageHost.isInitialized) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val allowBlur = !UnifiedGlassTokens.isPowerSaveMode(this) && prefs.glassBlurRadius > 0
-            val maxR = (prefs.glassBlurRadius.coerceIn(0, 80) / 80f) * 16f
-            val targetR = if (allowBlur) maxR * clamped else 0f
-            val step = (targetR / 1.5f).roundToInt()
-            if (step != lastAppliedBlurStep) {
-                lastAppliedBlurStep = step
-                if (step <= 0) {
-                    pageHost.setRenderEffect(null)
-                } else {
-                    val r = step * 1.5f
-                    pageHost.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-                }
-            }
+        val dock = (1f - p * 1.6f).coerceIn(0f, 1f)
+        bottomDockRow.alpha = dock
+        bottomDockRow.visibility = if (dock <= 0.01f) View.GONE else View.VISIBLE
+        dialpadTriggerBtn.isEnabled = p < 0.25f
+        // Viên trạng thái nhường chỗ cho số đang gõ, trừ khi nó là lối quay lại cuộc gọi.
+        val keepCapsule = CallSessionBus.hasLiveCall()
+        topCapsuleHost.alpha = if (keepCapsule) 1f else dock
+        topCapsuleHost.visibility = if (keepCapsule) View.VISIBLE else View.GONE
+    }
+
+    private fun blurPages(p: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val allowBlur = !UnifiedGlassTokens.isPowerSaveMode(this) && prefs.glassBlurRadius > 0
+        val maxR = (prefs.glassBlurRadius.coerceIn(0, 80) / 80f) * 16f
+        val step = ((if (allowBlur) maxR * p else 0f) / 1.5f).roundToInt()
+        if (step == lastAppliedBlurStep) return
+        lastAppliedBlurStep = step
+        if (step <= 0) {
+            pageHost.setRenderEffect(null)
+        } else {
+            val r = step * 1.5f
+            pageHost.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
         }
     }
 
-    private fun animateBlurTo(target: Float) {
-        blurMorphAnim?.cancel()
-        val holder = FloatValueHolder(currentBlurProgress * 100f)
-        blurMorphAnim = SpringAnimation(holder).apply {
+    private fun animateKeypadTo(target: Float) {
+        keypadAnim?.cancel()
+        if (UnifiedGlassTokens.reduceMotion) {
+            applyKeypadProgress(target)
+            return
+        }
+        keypadAnim = SpringAnimation(FloatValueHolder(keypadProgress * 100f)).apply {
             spring = SpringForce(target * 100f).apply {
-                stiffness = 280f
+                stiffness = 320f
                 dampingRatio = 0.92f
             }
-            addUpdateListener { _, v, _ ->
-                applyBlurFraction(v / 100f)
-            }
-            start()
-        }
-    }
-
-    /**
-     * Morphs bottomDockRow smoothly between:
-     * - progress = 0f (Keypad Closed): 3-tab pill on left + 62dp circular Dialpad Trigger Orb on right
-     * - progress = 1f (Keypad Open):   Circular orb smoothly collapses out, 3-tab pill expands symmetrically centered
-     */
-    private fun applyDockMorphFraction(progress: Float) {
-        val p = progress.coerceIn(0f, 1f)
-        dockMorphProgress = p
-        if (!::bottomDockRow.isInitialized) return
-
-        val orbW = (dp(62f) * (1f - p)).roundToInt().coerceAtLeast(0)
-        val gapPx = (dp(10f) * (1f - p)).roundToInt().coerceAtLeast(0)
-        val sideMargin = (dp(16f) + dp(12f) * p).roundToInt()
-
-        val rowLp = bottomDockRow.layoutParams as FrameLayout.LayoutParams
-        if (rowLp.marginStart != sideMargin || rowLp.marginEnd != sideMargin) {
-            rowLp.marginStart = sideMargin
-            rowLp.marginEnd = sideMargin
-            bottomDockRow.layoutParams = rowLp
-        }
-
-        val dockLp = floatingDock.layoutParams as LinearLayout.LayoutParams
-        if (dockLp.marginEnd != gapPx) {
-            dockLp.marginEnd = gapPx
-            floatingDock.layoutParams = dockLp
-        }
-
-        val orbLp = dialpadTriggerBtn.layoutParams as LinearLayout.LayoutParams
-        if (orbLp.width != orbW) {
-            orbLp.width = orbW
-            dialpadTriggerBtn.layoutParams = orbLp
-        }
-
-        val orbVis = 1f - p
-        dialpadTriggerBtn.alpha = (orbVis * orbVis).coerceIn(0f, 1f)
-        val orbScale = 0.55f + 0.45f * orbVis
-        dialpadTriggerBtn.scaleX = orbScale
-        dialpadTriggerBtn.scaleY = orbScale
-        dialpadTriggerBtn.isEnabled = p < 0.25f
-        dialpadTriggerBtn.visibility = if (orbW <= 1) View.GONE else View.VISIBLE
-        floatingDock.invalidate()
-    }
-
-    private fun animateDockMorphTo(target: Float) {
-        dockMorphAnim?.cancel()
-        val holder = FloatValueHolder(dockMorphProgress * 100f)
-        dockMorphAnim = SpringAnimation(holder).apply {
-            spring = SpringForce(target * 100f).apply {
-                stiffness = 290f
-                dampingRatio = 0.84f
-            }
-            addUpdateListener { _, v, _ ->
-                applyDockMorphFraction(v / 100f)
-            }
+            addUpdateListener { _, v, _ -> applyKeypadProgress(v / 100f) }
+            addEndListener { _, canceled, _, _ -> if (!canceled) applyKeypadProgress(target) }
             start()
         }
     }
 
     private fun setKeypadOpen(open: Boolean, animate: Boolean) {
-        if (isKeypadOpen == open && keypadDrawerSheet.visibility == (if (open) View.VISIBLE else View.GONE)) {
-            return
-        }
+        val target = if (open) 1f else 0f
+        if (isKeypadOpen == open && keypadAnim?.isRunning != true && keypadProgress == target) return
         isKeypadOpen = open
-
-        // Only re-filter call log if there are actually typed digits (eliminates opening-frame RecyclerView stutter!)
-        if (dialedDigits.isNotEmpty()) {
-            applyRecentCallsFilter()
-        }
-
+        if (open) keypadScreen.refresh()
         if (animate) {
-            animateDockMorphTo(if (open) 1f else 0f)
-            animateBlurTo(if (open) 1f else 0f)
+            animateKeypadTo(target)
         } else {
-            dockMorphAnim?.cancel()
-            blurMorphAnim?.cancel()
-            applyDockMorphFraction(if (open) 1f else 0f)
-            applyBlurFraction(if (open) 1f else 0f)
-        }
-
-        if (open) {
-            keypadRefreshFn?.invoke()
-            if (animate) {
-                keypadDrawerSheet.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                if (keypadDrawerSheet.height > 0) {
-                    keypadDrawerSheet.visibility = View.VISIBLE
-                    keypadDrawerSheet.translationY = keypadDrawerSheet.height.toFloat()
-                    keypadDrawerSheet.alpha = 0.82f
-                    UnifiedGlassTokens.springTo(keypadDrawerSheet, DynamicAnimation.TRANSLATION_Y, 0f, 290f, 0.82f) {
-                        keypadDrawerSheet.setLayerType(View.LAYER_TYPE_NONE, null)
-                    }
-                    UnifiedGlassTokens.springTo(keypadDrawerSheet, DynamicAnimation.ALPHA, 1f, 340f, 0.95f)
-                } else {
-                    // Use OnPreDrawListener returning false to guarantee ZERO 1-frame flash at y = 0!
-                    keypadDrawerSheet.visibility = View.VISIBLE
-                    keypadDrawerSheet.alpha = 0f
-                    keypadDrawerSheet.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-                        override fun onPreDraw(): Boolean {
-                            keypadDrawerSheet.viewTreeObserver.removeOnPreDrawListener(this)
-                            if (!isKeypadOpen) return true
-                            val startY = keypadDrawerSheet.height.toFloat().takeIf { it > 0f } ?: dp(380f).toFloat()
-                            keypadDrawerSheet.translationY = startY
-                            keypadDrawerSheet.alpha = 0.82f
-                            UnifiedGlassTokens.springTo(keypadDrawerSheet, DynamicAnimation.TRANSLATION_Y, 0f, 290f, 0.82f) {
-                                keypadDrawerSheet.setLayerType(View.LAYER_TYPE_NONE, null)
-                            }
-                            UnifiedGlassTokens.springTo(keypadDrawerSheet, DynamicAnimation.ALPHA, 1f, 340f, 0.95f)
-                            return false
-                        }
-                    })
-                }
-            } else {
-                keypadDrawerSheet.visibility = View.VISIBLE
-                keypadDrawerSheet.translationY = 0f
-                keypadDrawerSheet.alpha = 1f
-            }
-        } else {
-            if (animate && keypadDrawerSheet.visibility == View.VISIBLE) {
-                keypadDrawerSheet.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                val targetY = keypadDrawerSheet.height.toFloat().takeIf { it > 0f } ?: dp(380f).toFloat()
-                UnifiedGlassTokens.springTo(
-                    view = keypadDrawerSheet,
-                    property = DynamicAnimation.TRANSLATION_Y,
-                    finalValue = targetY,
-                    stiffness = 320f,
-                    dampingRatio = 0.88f
-                ) {
-                    keypadDrawerSheet.setLayerType(View.LAYER_TYPE_NONE, null)
-                    if (!isKeypadOpen) {
-                        keypadDrawerSheet.visibility = View.GONE
-                        keypadDrawerSheet.translationY = 0f
-                    }
-                }
-                UnifiedGlassTokens.springTo(keypadDrawerSheet, DynamicAnimation.ALPHA, 0.72f, 320f, 0.95f)
-            } else {
-                keypadDrawerSheet.visibility = View.GONE
-                keypadDrawerSheet.translationY = 0f
-                keypadDrawerSheet.alpha = 1f
-            }
+            keypadAnim?.cancel()
+            applyKeypadProgress(target)
         }
     }
 
@@ -1314,16 +1166,6 @@ class MainDialerActivity : AppCompatActivity() {
         updateDynamicCapsuleStatus()
     }
 
-    private fun rebuildKeypadDrawerOnly() {
-        val wasOpen = isKeypadOpen
-        glassStage.removeView(keypadDrawerSheet)
-        keypadDrawerSheet = buildSlidingKeypadDrawer(resources.displayMetrics.density)
-        keypadDrawerSheet.setPadding(dp(16f), dp(10f), dp(16f), insetBottomPx + dp(84f))
-        keypadDrawerSheet.visibility = if (wasOpen) View.VISIBLE else View.GONE
-        glassStage.addView(keypadDrawerSheet)
-        keypadRefreshFn?.invoke()
-    }
-
     /** Cho danh sách cuộn xuống dưới thanh điều hướng nhưng mục cuối vẫn kéo lên được trên thanh. */
     private fun applyBottomClearance(v: View, bottomPx: Int) {
         when (v) {
@@ -1377,21 +1219,6 @@ class MainDialerActivity : AppCompatActivity() {
     }
 
     /** Nút Gọi trên bàn phím dùng SIM mặc định; nhấn giữ để gọi bằng SIM còn lại. */
-    private fun updateKeypadCallLabels() {
-        val label = keypadCallLabelTv ?: return
-        val hint = keypadCallHintTv ?: return
-        if (simCount >= 2) {
-            // Số đã nhớ SIM riêng thì nút Gọi hiện đúng SIM sẽ dùng cho số đó.
-            val slot = repo.resolveSmartSimSlot(DialCodes.withoutPostDial(dialedDigits.toString())).coerceIn(0, 1)
-            label.text = "Gọi · SIM ${slot + 1}"
-            hint.text = "Giữ để gọi SIM ${2 - slot}"
-            hint.visibility = View.VISIBLE
-        } else {
-            label.text = "Gọi"
-            hint.visibility = View.GONE
-        }
-    }
-
     /** Chạm lại tab đang mở thì cuộn về đầu trang. */
     private fun scrollActivePageToTop() {
         val page = tabPages[currentTab] ?: return
@@ -1419,6 +1246,10 @@ class MainDialerActivity : AppCompatActivity() {
     private fun updateDynamicCapsuleStatus() {
         volumeControlStream = if (CallSessionBus.hasLiveCall()) android.media.AudioManager.STREAM_VOICE_CALL else android.media.AudioManager.USE_DEFAULT_STREAM_TYPE
         if (!::dynamicCapsuleText.isInitialized) return
+        if (::keypadScreen.isInitialized) {
+            keypadScreen.setCapsuleShown(CallSessionBus.hasLiveCall())
+            if (isKeypadOpen && keypadAnim?.isRunning != true) applyKeypadProgress(keypadProgress)
+        }
         // Đang có cuộc gọi thì ẩn dải gọi lại để không chồng lên viên thuốc.
         if (CallSessionBus.hasLiveCall()) {
             autoRedialBanner?.visibility = View.GONE
@@ -1426,6 +1257,8 @@ class MainDialerActivity : AppCompatActivity() {
             autoRedialBanner?.visibility = View.VISIBLE
         }
         if (CallSessionBus.hasLiveCall()) {
+            topCapsuleHost.visibility = View.VISIBLE
+            pageHost.setPadding(0, insetTopPx + dp(44f), 0, 0)
             dynamicCapsuleIcon.setImageResource(R.drawable.ic_phone_filled)
             dynamicCapsuleIcon.setColorFilter(palette.accentEmerald)
             dynamicCapsuleText.text = "Đang gọi · chạm để quay lại"
@@ -1442,32 +1275,36 @@ class MainDialerActivity : AppCompatActivity() {
             }
             return
         }
-        dynamicCapsuleIcon.setImageResource(R.drawable.ic_shield_filled)
-        dynamicCapsuleView.contentDescription = null
-        dynamicCapsuleView.setOnClickListener(null)
-        dynamicCapsuleView.isClickable = false
-        if (prefs.shieldEnabled) {
-            val schedActive = ShieldScheduleEvaluator.isScheduleActiveNow(prefs.getScheduleConfig())
-            dynamicCapsuleIcon.setColorFilter(palette.accentEmerald)
-            dynamicCapsuleText.text = when {
-                schedActive -> "Khiên AI · Hẹn giờ Tập trung"
-                currentTab == 2 -> "Khiên AI · Bảo vệ 24/7"
-                prefs.blockedSpamCount == 0 -> "Khiên AI · Đang bảo vệ"
-                else -> "Khiên AI · Đã chặn ${prefs.blockedSpamCount}"
-            }
-        } else {
-            dynamicCapsuleIcon.setColorFilter(palette.textMuted)
-            dynamicCapsuleText.text = "Khiên AI · Tạm tắt"
+        topCapsuleHost.visibility = View.GONE
+        pageHost.setPadding(0, insetTopPx + dp(8f), 0, 0)
+        refreshShieldSubtitle()
+    }
+
+    private fun refreshShieldSubtitle() {
+        shieldSubtitleTv?.text = when {
+            !prefs.shieldEnabled -> "Đang tạm tắt"
+            ShieldScheduleEvaluator.isScheduleActiveNow(prefs.getScheduleConfig()) -> "Đang trong giờ tập trung"
+            else -> "Bảo vệ 24/7, chạy ngay trên máy"
         }
+        shieldPowerOrb?.let { paintPower(it) }
+    }
+
+    private var shieldPowerOrb: FrameLayout? = null
+    private var shieldSwitch: LiquidGlassSwitch? = null
+
+    private fun paintPower(orb: FrameLayout) {
+        val on = prefs.shieldEnabled
+        val d = resources.displayMetrics.density
+        orb.background = if (on) UnifiedGlassTokens.luminousActionButton(
+            com.example.coloros17dialer.ui.glass.GlassActionBar.deepGreen(palette), com.example.coloros17dialer.ui.glass.GlassActionBar.deepGreen(palette), d, radiusDp = 26f
+        ) else UnifiedGlassTokens.glassCard(palette, d, radiusDp = 26f)
+        (orb.getChildAt(0) as? ImageView)?.setColorFilter(if (on) Color.WHITE else palette.textSecondary)
+        orb.contentDescription = if (on) "Tắt Khiên" else "Bật Khiên"
     }
 
     private fun refreshShieldStats() {
-        shieldStatsTv?.text = "${prefs.blockedSpamCount} cuộc gọi rác  ·  ${prefs.blockedScamCount} số lừa đảo"
-        shieldSubtitleTv?.text = if (prefs.shieldEnabled) {
-            "Đang hoạt động · Bảo vệ 24/7"
-        } else {
-            "Đang tạm tắt · Chạm công tắc để kích hoạt"
-        }
+        shieldStatsTv?.text = (prefs.blockedSpamCount + prefs.blockedScamCount).toString()
+        refreshShieldSubtitle()
         shieldWeeklyChart?.setStats(prefs.getLast7DaysStats())
     }
 
@@ -1575,10 +1412,10 @@ class MainDialerActivity : AppCompatActivity() {
     private fun headerOrb(iconRes: Int, label: String, tint: Int?, onClick: (View) -> Unit): FrameLayout {
         val d = resources.displayMetrics.density
         return FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginStart = dp(8f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 21f, tintColor = tint, tintStrength = 0.24f)
+            layoutParams = LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(8f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 24f)
             contentDescription = label
-            addView(vecIcon(iconRes, 19f, tint ?: palette.textPrimary), FrameLayout.LayoutParams(dp(19f), dp(19f), Gravity.CENTER))
+            addView(vecIcon(iconRes, 21f, tint ?: palette.textPrimary), FrameLayout.LayoutParams(dp(21f), dp(21f), Gravity.CENTER))
             setOnClickListener { triggerHaptic(); onClick(it) }
             UnifiedGlassTokens.attachSpringPress(this)
         }
@@ -1597,7 +1434,7 @@ class MainDialerActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16f), 0, dp(5f), 0)
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 23f)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 26f)
         }
         val edit = EditText(this).apply {
             this.hint = hint
@@ -1629,7 +1466,7 @@ class MainDialerActivity : AppCompatActivity() {
         }
         titleRow.addView(TextView(this).apply {
             text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 31f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 33f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             letterSpacing = -0.015f
             maxLines = 1
@@ -1653,8 +1490,8 @@ class MainDialerActivity : AppCompatActivity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4f), dp(4f), 0, dp(10f))
-            addView(titleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46f)))
-            addView(searchRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46f)).apply { marginStart = -dp(4f) })
+            addView(titleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52f)))
+            addView(searchRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52f)).apply { marginStart = -dp(4f) })
         }
     }
 
@@ -1668,8 +1505,8 @@ class MainDialerActivity : AppCompatActivity() {
         // Dual-SIM Selector Pill cleanly placed in header row
         val simPill = TextView(this).apply {
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42f)).apply { marginStart = dp(8f) }
-            setPadding(dp(15f), 0, dp(15f), 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48f)).apply { marginStart = dp(8f) }
+            setPadding(dp(16f), 0, dp(16f), 0)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
@@ -1691,7 +1528,7 @@ class MainDialerActivity : AppCompatActivity() {
                         ) {
                             prefs.preferredSimSlot = slot
                             updateSimText()
-                            updateKeypadCallLabels()
+                            keypadScreen.refresh()
                             Toast.makeText(
                                 this@MainDialerActivity,
                                 "Cuộc gọi mới sẽ dùng SIM ${slot + 1}",
@@ -1765,7 +1602,7 @@ class MainDialerActivity : AppCompatActivity() {
             CallLogSwipeHelper(
                 context = this,
                 palette = palette,
-                isEnabledProvider = { prefs.swipeActionsEnabled && !isKeypadOpen },
+                isEnabledProvider = { prefs.swipeActionsEnabled },
                 rightActionProvider = { prefs.swipeRightAction },
                 leftActionProvider = { prefs.swipeLeftAction },
                 itemAt = { pos -> adapter.getItemAt(pos) },
@@ -1804,487 +1641,66 @@ class MainDialerActivity : AppCompatActivity() {
     }
 
     // =========================================================================
-    // SLIDING 120Hz SMOKED LIQUID GLASS T9 KEYPAD DRAWER
-    // (Matches Video Frame 00:01.000 + Keeps Floating Pill Dock Below!)
+    // MÀN HÌNH QUAY SỐ
     // =========================================================================
-    @SuppressLint("ClickableViewAccessibility")
-    private fun buildSlidingKeypadDrawer(d: Float): LinearLayout {
-        val sheet = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            elevation = dpf(11f)
-            background = UnifiedGlassTokens.keypadSheetSurface(palette, d, topRadiusDp = 28f)
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM
-            )
-            // Consume touches so taps on keypad gaps don't click call log rows behind it
-            isClickable = true
+    private fun buildKeypadScreen() = KeypadScreen(this, palette, prefs, repo, object : KeypadScreen.Host {
+        override val digits get() = dialedDigits
+        override val contacts get() = cachedContacts
+        override val recents get() = cachedRecentCalls
+        override val simCount get() = this@MainDialerActivity.simCount
+        override fun keyFeedback(key: Char) = LiquidKeyAudioEngine.playKeyFeedback(this@MainDialerActivity, prefs, key)
+        override fun haptic() = triggerHaptic()
+        override fun clipboardHint() = getClipboardPhoneNumber()
+        override fun readClipboard() = readClipboardNumber()
+        override fun toast(text: String) = Toast.makeText(this@MainDialerActivity, text, Toast.LENGTH_SHORT).show()
+        override fun runSpecialCode(code: String) = handleSpecialDialCode(code)
+        override fun callVoicemail() = this@MainDialerActivity.callVoicemail()
+        override fun assignSpeedDial(digit: Int) = showAssignSpeedDialSheet(digit)
+        override fun copyNumber(number: String) = copyPhoneNumberToClipboard(number)
+        override fun saveContact(number: String) = showCreateContactSheet(prefillPhone = number)
+        override fun sendSms(number: String) {
+            ZaloLauncher.openSmsComposer(this@MainDialerActivity, number)
         }
-
-        // Top interactive drag-to-close handle bar
-        val handleArea = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(22f)
-            )
-        }
-        val handlePill = View(this).apply {
-            layoutParams = FrameLayout.LayoutParams(dp(38f), dp(4f), Gravity.CENTER)
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 2f)
-        }
-        handleArea.addView(handlePill)
-
-        var dragStartY = 0f
-        var dragStartTime = 0L
-        handleArea.setOnTouchListener { _, ev ->
-            val sheetH = sheet.height.toFloat().takeIf { it > 0f } ?: dp(380f).toFloat()
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    dragStartY = ev.rawY
-                    dragStartTime = ev.eventTime
-                    sheet.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dy = (ev.rawY - dragStartY).coerceAtLeast(0f)
-                    sheet.translationY = dy
-                    val openFrac = (1f - dy / sheetH).coerceIn(0f, 1f)
-                    applyBlurFraction(openFrac)
-                    applyDockMorphFraction(openFrac)
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val dy = (ev.rawY - dragStartY).coerceAtLeast(0f)
-                    val dt = (ev.eventTime - dragStartTime).coerceAtLeast(1L)
-                    val velocityPxPerSec = (dy / dt) * 1000f
-                    if (dy > dp(64f) || (abs(dy) > dp(24f) && velocityPxPerSec > dp(650f))) {
-                        setKeypadOpen(false, animate = true)
-                    } else {
-                        animateBlurTo(1f)
-                        animateDockMorphTo(1f)
-                        UnifiedGlassTokens.springTo(sheet, DynamicAnimation.TRANSLATION_Y, 0f, 290f, 0.80f) {
-                            sheet.setLayerType(View.LAYER_TYPE_NONE, null)
-                        }
-                    }
-                    true
-                }
-                else -> false
+        override fun editNote(number: String) {
+            val norm = VietnamesePhoneClassifier.normalizeNumber(number)
+            if (norm.isEmpty()) return
+            LiquidGlassBottomSheet.showTextInput(
+                context = this@MainDialerActivity,
+                palette = palette,
+                title = "Ghi chú · ${VietnamesePhoneClassifier.formatDisplayNumber(norm)}",
+                subtitle = "Ghi chú sẽ tự hiển thị trên màn hình trước khi bạn nhấc máy",
+                hint = "Ví dụ: Shipper quen, Thợ điện, Khách hàng...",
+                initialText = prefs.getCallNote(norm),
+                confirmLabel = "Lưu ghi chú"
+            ) { text ->
+                prefs.saveCallNote(norm, text.trim())
+                toast("Đã lưu ghi chú")
             }
         }
-        sheet.addView(handleArea)
-
-        // Dialed Number Readout + T9 Smart Match / Clipboard Paste Pill
-        val tvDigits = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            letterSpacing = 0.04f
-            setTextColor(palette.textPrimary)
-            gravity = Gravity.CENTER
-            maxLines = 1
-            visibility = View.GONE
-            setPadding(dp(12f), 0, dp(12f), dp(4f))
-            setOnLongClickListener {
-                val cur = dialedDigits.toString()
-                if (cur.isNotEmpty()) {
-                    triggerHaptic()
-                    copyPhoneNumberToClipboard(cur)
-                }
-                true
-            }
+        override fun blockNumber(number: String) {
+            repo.blockNumber(number, "Đã chặn thủ công")
+            afterBlockChange()
         }
-        keypadDigitsTv = tvDigits
-
-        val matchPill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(13f), dp(5f), dp(13f), dp(5f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 15f)
-            visibility = View.GONE
+        override fun unblockNumber(number: String) {
+            repo.unblockNumber(number)
+            afterBlockChange()
         }
-        val matchIcon = vecIcon(R.drawable.ic_nav_contacts, 14f, palette.accentEmerald).apply {
-            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6f)
+        private fun afterBlockChange() {
+            rebuildShieldPageOnly()
+            refreshDataAsync()
+            keypadScreen.reassess()
         }
-        val matchText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(palette.textPrimary)
+        override fun bindPhoto(target: TextView, uri: String?) = bindThumbnail(target, uri)
+        override fun inBackground(block: () -> Unit) = runInBackground(block)
+        override fun close() = setKeypadOpen(false, animate = true)
+        override fun dragTo(progress: Float) {
+            keypadAnim?.cancel()
+            applyKeypadProgress(progress)
         }
-        matchPill.addView(matchIcon)
-        matchPill.addView(matchText)
-        keypadMatchPill = matchPill
-        keypadMatchIcon = matchIcon
-        keypadMatchTv = matchText
-
-        fun refreshDialDisplay() {
-            val raw = dialedDigits.toString()
-            if (raw.isEmpty()) {
-                tvDigits.visibility = View.GONE
-                val clip = getClipboardPhoneNumber()
-                if (clip != null) {
-                    matchPill.visibility = View.VISIBLE
-                    matchIcon.setImageResource(R.drawable.ic_phone_outline)
-                    matchIcon.setColorFilter(palette.accentEmerald)
-                    matchText.text = if (clip.isEmpty()) {
-                        "Dán số từ khay nhớ"
-                    } else {
-                        "Dán số: ${VietnamesePhoneClassifier.formatDisplayNumber(clip)}"
-                    }
-                    matchPill.setOnClickListener {
-                        triggerHaptic()
-                        val number = clip.ifEmpty { readClipboardNumber().orEmpty() }
-                        if (number.isEmpty()) {
-                            Toast.makeText(this@MainDialerActivity, "Khay nhớ không có số điện thoại", Toast.LENGTH_SHORT).show()
-                        } else {
-                            dialedDigits.clear().append(number)
-                            refreshDialDisplay()
-                        }
-                    }
-                } else {
-                    matchPill.visibility = View.GONE
-                }
-            } else {
-                tvDigits.visibility = View.VISIBLE
-                val shown = if (raw.any { it == ',' || it == ';' }) raw else VietnamesePhoneClassifier.formatDisplayNumber(raw)
-                tvDigits.text = shown
-                // Mã dài thì thu nhỏ chữ để luôn thấy trọn số vừa gõ.
-                tvDigits.setTextSize(
-                    TypedValue.COMPLEX_UNIT_SP,
-                    when {
-                        shown.length <= 14 -> 30f
-                        shown.length <= 19 -> 24f
-                        shown.length <= 26 -> 18f
-                        else -> 13.5f
-                    }
-                )
-
-                val isDialCode = raw.any { it == '*' || it == '#' }
-                val matched = cachedContacts.firstOrNull {
-                    if (isDialCode) it.normalizedNumber == raw
-                    else VietnameseT9Matcher.matches(raw, it.normalizedNumber, it.t9Digits)
-                }
-                val noteOrTagMatch: Pair<String, String>? = if (matched == null && raw.length >= 2 && !isDialCode) {
-                    val notes = prefs.getAllCallNotes()
-                    val tags = prefs.getAllUserTagLabels()
-                    notes.entries.firstOrNull { (num, note) ->
-                        VietnameseT9Matcher.matches(raw, num, VietnameseT9Matcher.nameToT9Digits(note))
-                    }?.let { it.key to "Ghi chú: ${it.value.take(26)}" }
-                        ?: tags.entries.firstOrNull { (num, tag) ->
-                            VietnameseT9Matcher.matches(raw, num, VietnameseT9Matcher.nameToT9Digits(tag))
-                        }?.let { it.key to "Nhãn: ${it.value.take(26)}" }
-                } else null
-
-                if (matched != null) {
-                    matchPill.visibility = View.VISIBLE
-                    matchIcon.setImageResource(R.drawable.ic_nav_contacts)
-                    matchIcon.setColorFilter(palette.accentEmerald)
-                    matchText.text = "${matched.name} · ${matched.phoneNumber}"
-                    matchPill.setOnClickListener {
-                        triggerHaptic()
-                        dialedDigits.clear().append(matched.normalizedNumber)
-                        refreshDialDisplay()
-                    }
-                } else if (noteOrTagMatch != null) {
-                    matchPill.visibility = View.VISIBLE
-                    matchIcon.setImageResource(R.drawable.ic_call_note)
-                    matchIcon.setColorFilter(palette.accentAmber)
-                    matchText.text = "${noteOrTagMatch.second} · ${VietnamesePhoneClassifier.formatDisplayNumber(noteOrTagMatch.first)}"
-                    matchPill.setOnClickListener {
-                        triggerHaptic()
-                        dialedDigits.clear().append(noteOrTagMatch.first)
-                        refreshDialDisplay()
-                    }
-                } else {
-                    val carrier = VietnamesePhoneClassifier.detectVietnameseCarrier(
-                        VietnamesePhoneClassifier.normalizeNumber(raw)
-                    )
-                    matchPill.visibility = View.VISIBLE
-                    val verdict = if (raw.length >= 8) {
-                        try { repo.evaluateNumber(raw) } catch (e: Exception) { null }
-                    } else null
-                    if (isDialCode) {
-                        matchIcon.setImageResource(R.drawable.ic_phone_outline)
-                        matchIcon.setColorFilter(palette.accentAmber)
-                        matchPill.setOnClickListener(null)
-                        matchText.text = if (DialCodes.isCompleteCarrierCode(raw)) {
-                            "Mã nhà mạng · bấm Gọi để thực hiện"
-                        } else {
-                            "Đang nhập mã · kết thúc bằng phím #"
-                        }
-                    } else if (verdict != null && (verdict.trustLevel == CallerTrustLevel.VERIFIED_UTILITY ||
-                            verdict.trustLevel == CallerTrustLevel.SUSPICIOUS_ANNOY ||
-                            verdict.trustLevel == CallerTrustLevel.SCAM_BLOCKED)) {
-                        val verdictTag = when (verdict.trustLevel) {
-                            CallerTrustLevel.VERIFIED_UTILITY -> "ĐÃ XÁC MINH"
-                            CallerTrustLevel.SUSPICIOUS_ANNOY -> "NGHI NGỜ"
-                            else -> "CẢNH BÁO"
-                        }
-                        matchIcon.setImageResource(R.drawable.ic_shield_filled)
-                        matchIcon.setColorFilter(UnifiedGlassTokens.trustAccentColor(verdict.trustLevel, palette))
-                        matchText.text = "$verdictTag · ${verdict.categoryLabel}"
-                        matchPill.setOnClickListener {
-                            triggerHaptic()
-                            showCreateContactSheet(prefillPhone = raw)
-                        }
-                    } else if (raw.length >= 6) {
-                        matchIcon.setImageResource(R.drawable.ic_person_add)
-                        matchIcon.setColorFilter(palette.accentEmerald)
-                        matchText.text = "$carrier  ·  + Lưu danh bạ"
-                        matchPill.setOnClickListener {
-                            triggerHaptic()
-                            showCreateContactSheet(prefillPhone = raw)
-                        }
-                    } else {
-                        matchIcon.setImageResource(R.drawable.ic_shield_filled)
-                        matchIcon.setColorFilter(palette.textSecondary)
-                        matchText.text = carrier
-                        matchPill.setOnClickListener(null)
-                    }
-                }
-            }
-            updateKeypadCallLabels()
-            applyRecentCallsFilter()
+        override fun dragEnd(close: Boolean) {
+            if (close) setKeypadOpen(false, animate = true) else animateKeypadTo(1f)
         }
-        keypadRefreshFn = ::refreshDialDisplay
-
-        sheet.addView(tvDigits)
-        sheet.addView(matchPill)
-
-        // 4x3 Squircle Liquid Glass T9 Keys
-        val rows = listOf(
-            listOf("1" to "∞", "2" to "ABC", "3" to "DEF"),
-            listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
-            listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
-            listOf("*" to ",", "0" to "+", "#" to ";")
-        )
-        // Phím tròn, co lại trên màn hình thấp để bàn phím luôn nằm gọn phía trên dock
-        val keyH = dp((resources.configuration.screenHeightDp * 0.088f).coerceIn(54f, 76f))
-        val gap = dp(10f)
-        val side = dp(((resources.configuration.screenWidthDp - 32f) * 0.072f).coerceIn(12f, 30f))
-
-        for (row in rows) {
-            val rowView = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                clipChildren = false
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    keyH
-                ).apply { bottomMargin = gap }
-            }
-            row.forEachIndexed { colIdx, (numStr, letters) ->
-                val keyCard = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(keyH, keyH).apply {
-                        if (colIdx < 2) marginEnd = side
-                    }
-                    background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = keyH / d / 2)
-                    setOnClickListener {
-                        LiquidKeyAudioEngine.playKeyFeedback(this@MainDialerActivity, prefs, numStr.first())
-                        if (dialedDigits.length < MAX_DIAL_LENGTH) {
-                            dialedDigits.append(numStr)
-                            if ((numStr == "#" || numStr == "*") && handleSpecialDialCode(dialedDigits.toString())) dialedDigits.clear()
-                            refreshDialDisplay()
-                        }
-                    }
-                    val longPressChar = when (numStr) {
-                        "0" -> "+"
-                        "*" -> ","
-                        "#" -> ";"
-                        else -> null
-                    }
-                    if (longPressChar != null) {
-                        contentDescription = when (numStr) {
-                            "0" -> "0. Nhấn giữ để nhập dấu cộng"
-                            "*" -> "Sao. Nhấn giữ để thêm khoảng nghỉ"
-                            else -> "Thăng. Nhấn giữ để chờ xác nhận"
-                        }
-                        setOnLongClickListener {
-                            triggerHaptic()
-                            // Nghỉ và chờ chỉ có nghĩa khi đứng sau một số.
-                            if (dialedDigits.length < MAX_DIAL_LENGTH && (numStr == "0" || dialedDigits.isNotEmpty())) {
-                                dialedDigits.append(longPressChar)
-                                refreshDialDisplay()
-                            }
-                            true
-                        }
-                    } else if (numStr == "1") {
-                        setOnLongClickListener {
-                            triggerHaptic()
-                            callVoicemail()
-                            true
-                        }
-                    } else {
-                        val digitInt = numStr.toIntOrNull()
-                        if (digitInt != null && digitInt in 2..9) {
-                            setOnLongClickListener {
-                                triggerHaptic()
-                                val entry = prefs.getSpeedDial(digitInt)
-                                if (entry != null) {
-                                    Toast.makeText(
-                                        this@MainDialerActivity,
-                                        "Quay số nhanh phím $digitInt: ${entry.name}",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    repo.placeCall(entry.normalizedNumber)
-                                } else {
-                                    showAssignSpeedDialSheet(digitInt)
-                                }
-                                true
-                            }
-                        }
-                    }
-                }
-                UnifiedGlassTokens.attachSpringPress(keyCard)
-
-                keyCard.addView(TextView(this).apply {
-                    text = numStr
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 29f)
-                    includeFontPadding = false
-                    typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                    setTextColor(palette.textPrimary)
-                    gravity = Gravity.CENTER
-                })
-                val digitInt = numStr.toIntOrNull()
-                val speedEntry = if (digitInt != null && digitInt in 2..9) prefs.getSpeedDial(digitInt) else null
-                if (speedEntry != null) {
-                    keyCard.addView(TextView(this).apply {
-                        text = speedEntry.name.take(9)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-                        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                        setTextColor(palette.accentEmerald)
-                        gravity = Gravity.CENTER
-                        maxLines = 1
-                    })
-                } else if (letters.isNotEmpty()) {
-                    keyCard.addView(TextView(this).apply {
-                        text = letters
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f)
-                        letterSpacing = 0.09f
-                        setTextColor(palette.textMuted)
-                        gravity = Gravity.CENTER
-                    })
-                }
-                rowView.addView(keyCard)
-            }
-            sheet.addView(rowView)
-        }
-
-        // Action Row inside Keypad Drawer (Matches Video Frame 00:01.000: [⌄] — [Gọi] — [⌫])
-        val actionRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            clipChildren = false
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(64f)
-            ).apply { topMargin = dp(2f) }
-        }
-
-        val btnCollapse = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(56f), dp(56f)).apply { marginEnd = dp(18f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 28f)
-            contentDescription = "Thu bàn phím"
-            addView(vecIcon(R.drawable.ic_chevron_down, 22f, palette.textPrimary))
-            setOnClickListener {
-                triggerHaptic()
-                setKeypadOpen(false, animate = true)
-            }
-        }
-        UnifiedGlassTokens.attachSpringPress(btnCollapse)
-
-        fun placeFromKeypad(slot: Int?) {
-            triggerHaptic()
-            if (dialedDigits.isEmpty()) {
-                val lastNum = cachedRecentCalls.firstOrNull()?.number
-                if (!lastNum.isNullOrEmpty()) {
-                    dialedDigits.append(lastNum)
-                    refreshDialDisplay()
-                }
-            } else if (repo.placeCall(dialedDigits.toString(), slot)) {
-                // Đã gọi thì dọn ô nhập như app gốc; bấm Gọi khi ô trống sẽ hiện lại số vừa gọi.
-                dialedDigits.clear()
-                refreshDialDisplay()
-            }
-        }
-        val callLabelTv = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-        }
-        val callHintTv = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setTextColor(Color.argb(215, 255, 255, 255))
-            gravity = Gravity.CENTER
-        }
-        keypadCallLabelTv = callLabelTv
-        keypadCallHintTv = callHintTv
-        val btnCall = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(132f), dp(64f)).apply { marginEnd = dp(18f) }
-            background = UnifiedGlassTokens.luminousActionButton(
-                palette.accentEmerald, palette.accentEmeraldDeep, d, radiusDp = 32f
-            )
-            elevation = dpf(6f)
-            contentDescription = "Gọi"
-            val labelRow = LinearLayout(this@MainDialerActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                addView(vecIcon(R.drawable.ic_phone_filled, 19f, Color.WHITE).apply {
-                    (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(7f)
-                })
-                addView(callLabelTv)
-            }
-            addView(labelRow)
-            addView(callHintTv)
-            setOnClickListener { placeFromKeypad(null) }
-            setOnLongClickListener {
-                if (simCount < 2) return@setOnLongClickListener false
-                placeFromKeypad(if (repo.resolveSmartSimSlot(DialCodes.withoutPostDial(dialedDigits.toString())) == 0) 1 else 0)
-                true
-            }
-        }
-        UnifiedGlassTokens.attachSpringPress(btnCall)
-        updateKeypadCallLabels()
-
-        val btnBackspace = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(56f), dp(56f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 28f)
-            contentDescription = "Xóa một số"
-            addView(vecIcon(R.drawable.ic_backspace, 21f, palette.textPrimary))
-            setOnClickListener {
-                triggerHaptic()
-                if (dialedDigits.isNotEmpty()) {
-                    dialedDigits.deleteCharAt(dialedDigits.length - 1)
-                    refreshDialDisplay()
-                }
-            }
-            setOnLongClickListener {
-                triggerHaptic()
-                dialedDigits.clear()
-                refreshDialDisplay()
-                true
-            }
-        }
-        UnifiedGlassTokens.attachSpringPress(btnBackspace)
-
-        actionRow.addView(btnCollapse)
-        actionRow.addView(btnCall)
-        actionRow.addView(btnBackspace)
-        sheet.addView(actionRow)
-
-        refreshDialDisplay()
-        return sheet
-    }
+    })
 
     /**
      * Có số điện thoại trong khay nhớ không. Trả về số, chuỗi rỗng nếu biết là có số nhưng chưa đọc,
@@ -2330,13 +1746,9 @@ class MainDialerActivity : AppCompatActivity() {
         }
     }
 
-    private fun t9Of(text: String): String = notesT9Cache.getOrPut(text) { VietnameseT9Matcher.nameToT9Digits(text) }
 
     private fun applyRecentCallsFilter() {
         val q = VietnameseT9Matcher.stripVietnameseAccents(recentSearchQuery.trim())
-        val dialFilter = if (isKeypadOpen) dialedDigits.toString().trim() else ""
-
-        val notes = if (dialFilter.isEmpty()) emptyMap() else prefs.getAllCallNotes()
         val filtered = cachedRecentCalls.filter { item ->
             val passesTab = when (recentFilterIndex) {
                 1 -> item.callType == CallLog.Calls.MISSED_TYPE
@@ -2349,14 +1761,7 @@ class MainDialerActivity : AppCompatActivity() {
                 val nameClean = VietnameseT9Matcher.stripVietnameseAccents(item.cachedName ?: "")
                 nameClean.contains(q) || item.assessment.normalizedNumber.contains(q)
             }
-            val passesT9Dial = if (dialFilter.isEmpty()) true else {
-                val t9Name = item.cachedName?.let { t9Of(it) } ?: ""
-                val noteStr = notes[item.assessment.normalizedNumber].orEmpty()
-                val t9Note = if (noteStr.isNotEmpty()) t9Of(noteStr) else ""
-                VietnameseT9Matcher.matches(dialFilter, item.assessment.normalizedNumber, t9Name) ||
-                    (t9Note.isNotEmpty() && VietnameseT9Matcher.matches(dialFilter, "", t9Note))
-            }
-            passesTab && passesSearch && passesT9Dial
+            passesTab && passesSearch
         }
         val grouped = CallLogGrouper.groupConsecutive(filtered, enabled = prefs.groupConsecutiveCalls)
         callLogAdapter?.submitList(grouped, palette)
@@ -2395,7 +1800,7 @@ class MainDialerActivity : AppCompatActivity() {
             ) { copyPhoneNumberToClipboard(item.number) },
             FloatingGlassContextPopup.QuickAction(
                 iconRes = R.drawable.ic_sms_quick,
-                label = "SMS",
+                label = "Nhắn tin",
                 accentColor = palette.accentAmber
             ) { ZaloLauncher.openSmsComposer(this, item.number) },
             FloatingGlassContextPopup.QuickAction(
@@ -2453,7 +1858,7 @@ class MainDialerActivity : AppCompatActivity() {
         if (!isServiceNumber) menuRows.add(
             FloatingGlassContextPopup.MenuRow(
                 iconRes = R.drawable.ic_poster_photo,
-                title = "Contact Poster 3D",
+                title = "Ảnh nền cuộc gọi",
                 accentColor = palette.accentEmerald
             ) { showPosterOptionsSheet(norm, displayTitle) }
         )
@@ -2467,19 +1872,11 @@ class MainDialerActivity : AppCompatActivity() {
                     repo.blockNumber(norm, "Chặn từ Nhật ký")
                     rebuildShieldPageOnly()
                     refreshDataAsync()
-                    // Undo window instead of a dead-end toast.
-                    val undoDialog = android.app.AlertDialog.Builder(this)
-                        .setMessage("Đã chặn $displayTitle")
-                        .setPositiveButton("Hoàn tác") { _, _ ->
-                            repo.unblockNumber(norm)
-                            rebuildShieldPageOnly()
-                            refreshDataAsync()
-                        }
-                        .setNegativeButton("Đóng", null)
-                        .show()
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                        { if (!isDestroyed && undoDialog.isShowing) undoDialog.dismiss() }, 6000L
-                    )
+                    showUndoCapsule("Đã chặn $displayTitle") {
+                        repo.unblockNumber(norm)
+                        rebuildShieldPageOnly()
+                        refreshDataAsync()
+                    }
                 }
             }
         )
@@ -2499,6 +1896,55 @@ class MainDialerActivity : AppCompatActivity() {
     // =========================================================================
     // TAB 1: 120Hz RECYCLERVIEW CONTACTS
     // =========================================================================
+    private var undoCapsule: View? = null
+
+    /** Viên kính phía trên dock: báo việc vừa làm và cho hoàn tác trong vài giây. */
+    private fun showUndoCapsule(text: String, icon: Int = R.drawable.ic_list_block, undo: () -> Unit) {
+        undoCapsule?.let { rootFrame.removeView(it) }
+        val d = resources.displayMetrics.density
+        val pane = LiquidPane(this).apply {
+            setStyle(UnifiedGlassTokens.liquidStyle(palette))
+            source = glassStage
+        }
+        fun close() {
+            if (undoCapsule !== pane) return
+            undoCapsule = null
+            pane.animate().alpha(0f).translationY(dpf(16f)).setDuration(180L).withEndAction { rootFrame.removeView(pane) }.start()
+        }
+        pane.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18f), dp(7f), dp(7f), dp(7f))
+            addView(vecIcon(icon, 21f, if (palette.isDark) palette.accentAmber else Color.parseColor("#A34D0C")).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(13f) })
+            addView(TextView(this@MainDialerActivity).apply {
+                this.text = text
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.textPrimary)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10f) })
+            addView(TextView(this@MainDialerActivity).apply {
+                this.text = "Hoàn tác"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(if (palette.isDark) palette.accentEmerald else palette.accentEmeraldDeep)
+                setPadding(dp(19f), 0, dp(19f), 0)
+                background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 23f)
+                setOnClickListener { triggerHaptic(); undo(); close() }
+                UnifiedGlassTokens.attachSpringPress(this)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        undoCapsule = pane
+        rootFrame.addView(pane, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(60f), Gravity.BOTTOM).apply {
+            marginStart = dp(16f); marginEnd = dp(16f); bottomMargin = insetBottomPx + dp(84f)
+        })
+        UnifiedGlassTokens.springRevealView(pane, slideFromY = dpf(24f), startScale = 0.97f)
+        pane.announceForAccessibility(text)
+        pane.postDelayed({ close() }, 6000L)
+    }
+
     private fun buildContactsScreen(): View {
         val d = resources.displayMetrics.density
         val wrapper = LinearLayout(this).apply {
@@ -2911,31 +2357,39 @@ class MainDialerActivity : AppCompatActivity() {
         val heroRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(4f), 0, dp(12f))
+            setPadding(dp(4f), dp(4f), 0, dp(14f))
         }
-        heroRow.addView(ImageView(this).apply {
-            setImageResource(R.drawable.img_shield_hero_3d)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(46f), dp(46f)).apply { marginEnd = dp(12f) }
-        })
-        val titleStack = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
+        val titleStack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleStack.addView(TextView(this).apply {
-            text = "Khiên AI bảo vệ"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            text = "Khiên"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 33f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = -0.015f
+            includeFontPadding = false
             setTextColor(palette.textPrimary)
         })
         val subTv = TextView(this).apply {
-            text = if (prefs.shieldEnabled) "Đang hoạt động · Bảo vệ 24/7" else "Đang tạm tắt · Chạm công tắc để kích hoạt"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTextColor(palette.accentEmerald)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTextColor(palette.textSecondary)
+            setPadding(0, dp(4f), 0, 0)
         }
         shieldSubtitleTv = subTv
         titleStack.addView(subTv)
-        heroRow.addView(titleStack)
+        heroRow.addView(titleStack, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val power = FrameLayout(this).apply {
+            addView(vecIcon(R.drawable.ic_g_power, 23f, Color.WHITE), FrameLayout.LayoutParams(dp(23f), dp(23f), Gravity.CENTER))
+            setOnClickListener {
+                triggerHaptic()
+                prefs.shieldEnabled = !prefs.shieldEnabled
+                updateDynamicCapsuleStatus()
+                refreshShieldStats()
+                shieldSwitch?.setCheckedImmediate(prefs.shieldEnabled)
+            }
+        }
+        UnifiedGlassTokens.attachSpringPress(power)
+        shieldPowerOrb = power
+        heroRow.addView(power, LinearLayout.LayoutParams(dp(52f), dp(52f)))
+        refreshShieldSubtitle()
         page.addView(heroRow)
         page.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -2944,13 +2398,6 @@ class MainDialerActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16f), dp(2f), dp(16f), 0)
         }
-        settingsPage.addView(TextView(this).apply {
-            text = "Cài đặt"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.textPrimary)
-            setPadding(0, dp(4f), 0, dp(8f))
-        })
         val settingsScroll = ScrollView(this).apply {
             setPadding(0, 0, 0, dp(12f))
             isVerticalScrollBarEnabled = false
@@ -2961,39 +2408,53 @@ class MainDialerActivity : AppCompatActivity() {
             settingsScroll,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
-        settingsPage.addView(settingsHost, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         val settingsSaved = HashMap<View, Int>()
-        attachQuickReturnHeader(settingsHost, buildSettingsSearchBox(settingsCol, d, settingsSaved), settingsScroll) {
-            settingsSaved.isNotEmpty()
+        val noResult = TextView(this).apply {
+            text = "Không có cài đặt nào khớp"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTextColor(palette.textSecondary)
+            setPadding(dp(8f), dp(8f), 0, dp(10f))
+            visibility = View.GONE
         }
+        settingsPage.addView(buildPageHeader("Cài đặt", "Tìm cài đặt", "", emptyList()) { query ->
+            val hits = filterShieldSettings(settingsCol, query, settingsSaved)
+            settingsScroll.scrollTo(0, 0)
+            noResult.visibility = if (query.isNotBlank() && hits == 0) View.VISIBLE else View.GONE
+        })
+        settingsPage.addView(noResult)
+        settingsPage.addView(settingsHost, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         settingsScroll.addView(settingsCol)
         builtSettingsPage = settingsPage
 
         val statsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f), dp(13f), dp(16f), dp(13f))
+            setPadding(dp(22f), dp(18f), dp(22f), dp(14f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(12f) }
-            background = UnifiedGlassTokens.glassCard(
-                palette, d, radiusDp = 18f, tintColor = palette.accentEmerald, tintStrength = 0.16f
-            )
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 30f)
         }
-        statsCard.addView(TextView(this).apply {
-            text = "Đã chặn tự động:"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(palette.textSecondary)
-        })
         val tvStats = TextView(this).apply {
-            text = "${prefs.blockedSpamCount} cuộc gọi rác  ·  ${prefs.blockedScamCount} số lừa đảo"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.textPrimary)
-            setPadding(0, dp(4f), 0, 0)
+            text = (prefs.blockedSpamCount + prefs.blockedScamCount).toString()
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 56f)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            includeFontPadding = false
+            fontFeatureSettings = "tnum"
+            setTextColor(if (palette.isDark) palette.accentEmerald else palette.accentEmeraldDeep)
         }
         shieldStatsTv = tvStats
-        statsCard.addView(tvStats)
+        statsCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(tvStats)
+            addView(TextView(this@MainDialerActivity).apply {
+                text = "cuộc gọi rác và\nlừa đảo đã chặn"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setLineSpacing(0f, 1.1f)
+                setTextColor(palette.textSecondary)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(16f) })
+        })
 
         val weeklyChart = ShieldWeeklyChartView(this, palette).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -3004,14 +2465,13 @@ class MainDialerActivity : AppCompatActivity() {
         }
         shieldWeeklyChart = weeklyChart
         statsCard.addView(weeklyChart)
-        col.addView(buildShieldStatusCard(d))
         col.addView(statsCard)
-        col.addView(buildRecentBlockedCard(d))
+        col.addView(buildShieldStatusCard(d))
 
         col.addView(buildToggleTile(
             iconRes = R.drawable.ic_shield_check,
-            title = "Tự động chặn số lừa đảo",
-            subtitle = "Phân tích offline <5ms và chặn trước khi đổ chuông",
+            title = "Chặn số lừa đảo",
+            subtitle = "Chặn trước khi đổ chuông",
             checked = prefs.shieldEnabled
         ) {
             prefs.shieldEnabled = it
@@ -3021,8 +2481,8 @@ class MainDialerActivity : AppCompatActivity() {
 
         col.addView(buildToggleTile(
             iconRes = R.drawable.ic_status_verified,
-            title = "Nhận diện cuộc gọi shipper / ngân hàng",
-            subtitle = "Hiển thị nhãn xanh xác minh cho 46+ đơn vị uy tín VN",
+            title = "Nhận diện shipper, ngân hàng",
+            subtitle = "Hơn 46 đơn vị đã xác minh",
             checked = prefs.verifiedUtilityIdEnabled
         ) {
             prefs.verifiedUtilityIdEnabled = it
@@ -3031,15 +2491,15 @@ class MainDialerActivity : AppCompatActivity() {
 
         col.addView(buildToggleTile(
             iconRes = R.drawable.ic_tag_label,
-            title = "Gắn nhãn cuộc gọi sau kết thúc",
-            subtitle = "Hiện thẻ kính nổi gắn nhãn 1 chạm cho số lạ",
+            title = "Gắn nhãn sau cuộc gọi",
+            subtitle = "Một chạm cho số lạ",
             checked = prefs.postCallTagEnabled
         ) { prefs.postCallTagEnabled = it })
 
         col.addView(buildToggleTile(
             iconRes = R.drawable.ic_sync_system,
-            title = "Đồng bộ danh sách chặn hệ thống",
-            subtitle = "Liên kết 2 chiều với kho số chặn gốc của máy ColorOS",
+            title = "Đồng bộ danh sách chặn",
+            subtitle = "Hai chiều với hệ thống",
             checked = prefs.autoSyncSystemBlocked
         ) { prefs.autoSyncSystemBlocked = it })
 
@@ -3127,6 +2587,7 @@ class MainDialerActivity : AppCompatActivity() {
         prefixCard.addView(tvPrefixes)
         prefixCard.addView(prefixBtnRow)
         col.addView(prefixCard)
+        col.addView(buildRecentBlockedCard(d))
 
         val (permGrantedCount, permCardView) = buildColorOsPermissionGuardCard(d)
         if (permGrantedCount < 4 && !permHintShown) {
@@ -3138,7 +2599,7 @@ class MainDialerActivity : AppCompatActivity() {
         val permAccordion = buildAccordionCard(
             key = "coloros_perms",
             iconRes = R.drawable.ic_check_circle,
-            title = "Quyền hệ thống ColorOS 17",
+            title = "Quyền hệ thống",
             badgeText = "$permGrantedCount/4 đã cấp",
             badgeColor = if (permGrantedCount == 4) palette.accentEmerald else palette.accentAmber,
             onBadgeReady = { permBadgeTv = it }
@@ -3146,12 +2607,13 @@ class MainDialerActivity : AppCompatActivity() {
             content.addView(permHolder)
         }
         settingsCol.addView(buildAutoUpdateCard())
-        if (permGrantedCount < 4) settingsCol.addView(permAccordion)
+        settingsCol.addView(permAccordion)
+        BentoLayout.breakAfter(permAccordion)
 
         settingsCol.addView(buildAccordionCard(
             key = "v40_breakthroughs",
             iconRes = R.drawable.ic_chart_shield,
-            title = "Cuộc gọi & riêng tư",
+            title = "Cuộc gọi và riêng tư",
             badgeText = "Tùy chỉnh",
             badgeColor = palette.accentEmerald
         ) { content ->
@@ -3723,7 +3185,6 @@ class MainDialerActivity : AppCompatActivity() {
             content.addView(sysSyncRow)
         })
 
-        if (permGrantedCount == 4) settingsCol.addView(permAccordion)
 
         settingsCol.addView(buildAccordionCard(
             key = "glass_studio",
@@ -3739,9 +3200,7 @@ class MainDialerActivity : AppCompatActivity() {
         return page
     }
 
-    /**
-     * Ô kính trên lưới. Khi đóng chiếm nửa hàng, chạm vào thì giãn ra cả hàng và hiện nội dung bên trong.
-     */
+    /** Hàng trong phần cài đặt: chạm thì mở nội dung ngay bên dưới, trong cùng tấm kính. */
     private fun buildAccordionCard(
         key: String,
         iconRes: Int,
@@ -3751,63 +3210,31 @@ class MainDialerActivity : AppCompatActivity() {
         onBadgeReady: ((TextView) -> Unit)? = null,
         populateBody: (LinearLayout) -> Unit
     ): View {
-        val d = resources.displayMetrics.density
-        val open = expandedAccordions.contains(key)
-        fun orb(size: Float, icon: Float) = FrameLayout(this).apply {
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = size / 2, tintColor = badgeColor, tintStrength = 0.26f)
-            addView(vecIcon(iconRes, icon, if (palette.isDark) palette.textPrimary else badgeColor), FrameLayout.LayoutParams(dp(icon), dp(icon), Gravity.CENTER))
-        }
-        fun label(sp: Float, color: Int) = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
-            setTextColor(color)
-        }
-
-        val badge = label(12.5f, badgeColor).apply { text = badgeText; maxLines = 2 }
+        val head = settingsRow(iconRes, title, palette.accentEmerald)
+        val badge = head.getTag(R.id.liquid_arrange) as TextView
+        badge.text = badgeText
+        if (badgeColor == palette.accentAmber) badge.setTextColor(if (palette.isDark) badgeColor else Color.parseColor("#9A4A08"))
         onBadgeReady?.invoke(badge)
-        val head = LinearLayout(this).apply { contentDescription = title }
-        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(label(16f, palette.textPrimary).apply {
-            text = title
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setLineSpacing(0f, 1.02f)
-        })
-        titles.addView(badge, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3f) })
-        val chevron = vecIcon(R.drawable.ic_chevron_down, 18f, palette.textMuted)
-        val orbView = orb(44f, 21f)
-        head.addView(orbView)
-        head.addView(titles)
+        val chevron = vecIcon(R.drawable.ic_g_right, 19f, palette.textSecondary)
         head.addView(chevron)
+        head.contentDescription = title
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), 0, dp(12f), dp(12f))
+            setPadding(dp(12f), dp(2f), dp(12f), dp(14f))
         }
         populateBody(body)
-
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             tag = "acc"
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 26f)
+            BentoLayout.setRow(this)
         }
-
-        fun arrange(wide: Boolean) {
-            head.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            head.gravity = if (wide) Gravity.CENTER_VERTICAL else Gravity.START
-            head.setPadding(dp(15f), dp(15f), dp(15f), dp(if (wide) 13f else 15f))
-            orbView.layoutParams = LinearLayout.LayoutParams(dp(44f), dp(44f)).apply { if (wide) marginEnd = dp(13f) }
-            titles.gravity = if (wide) Gravity.CENTER_VERTICAL else Gravity.BOTTOM
-            titles.layoutParams = if (wide) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(14f) }
-            head.minimumHeight = if (wide) 0 else dp(140f)
-            head.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (wide) LinearLayout.LayoutParams.WRAP_CONTENT else 0, if (wide) 0f else 1f)
-            chevron.visibility = if (wide) View.VISIBLE else View.GONE
-            chevron.rotation = 180f
-            body.visibility = if (wide) View.VISIBLE else View.GONE
-            BentoLayout.setHalf(outer, !wide)
+        fun arrange(open: Boolean) {
+            chevron.rotation = if (open) 90f else 0f
+            body.visibility = if (open) View.VISIBLE else View.GONE
         }
-        arrange(open)
-
+        arrange(expandedAccordions.contains(key))
         head.setOnClickListener {
             triggerHaptic()
             val nowOpen = body.visibility != View.VISIBLE
@@ -3876,14 +3303,15 @@ class MainDialerActivity : AppCompatActivity() {
     private fun maybeAskAutoUpdate() {
         if (isFinishing || isDestroyed || !prefs.onboardingShown || !AutoUpdate.shouldAsk(this)) return
         AutoUpdate.markAsked(this)
-        LiquidGlassBottomSheet.showActions(
-            this, palette, "Để ứng dụng tự lên bản mới",
-            "Bật “Cho phép cài ứng dụng từ nguồn này” một lần. Từ đó ứng dụng tự tải và tự cài lúc bạn không dùng, không mất dữ liệu.",
-            listOf(
-                LiquidGlassBottomSheet.ActionRow(R.drawable.ic_update_cloud, "Mở cài đặt để cho phép", palette.accentEmerald) { AutoUpdate.openPermission(this) },
-                LiquidGlassBottomSheet.ActionRow(R.drawable.ic_clock_schedule, "Để sau") { }
-            )
-        )
+        val steps = com.example.coloros17dialer.ui.glass.GlassRows(this, palette).apply {
+            add(R.drawable.ic_update_cloud, "Chạm Mở cài đặt", onClick = null)
+            add(R.drawable.ic_shield_filled, "Bật “Cho phép từ nguồn này”", onClick = null)
+        }
+        val bar = com.example.coloros17dialer.ui.glass.GlassActionBar(this, palette, 60f)
+        LiquidGlassBottomSheet.showPanel(this, palette, "Để ứng dụng tự lên bản mới", "Chỉ cần làm một lần. Danh bạ, lịch sử và cài đặt giữ nguyên.", steps, bar) { dialog ->
+            bar.side(R.drawable.ic_g_close, "Đóng") { dialog.dismiss() }
+            bar.green(R.drawable.ic_update_cloud, "Mở cài đặt") { dialog.dismiss(); AutoUpdate.openPermission(this) }
+        }
     }
 
     private fun foldForSearch(text: String): String {
@@ -3937,56 +3365,6 @@ class MainDialerActivity : AppCompatActivity() {
             }
         }
         return hits
-    }
-
-    private fun buildSettingsSearchBox(col: LinearLayout, d: Float, saved: HashMap<View, Int>): View {
-        saved.clear()
-        val wrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            tag = "keep"
-            setPadding(0, 0, 0, dp(10f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10f) }
-        }
-        val noResult = TextView(this).apply {
-            text = "Không có cài đặt nào khớp"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTextColor(palette.textSecondary)
-            setPadding(dp(6f), dp(8f), 0, 0)
-            visibility = View.GONE
-        }
-        val input = android.widget.EditText(this).apply {
-            hint = "Tìm cài đặt…"
-            contentDescription = "Tìm cài đặt"
-            maxLines = 1
-            inputType = android.text.InputType.TYPE_CLASS_TEXT
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(palette.textPrimary)
-            setHintTextColor(palette.textMuted)
-            minHeight = dp(48f)
-            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 24f)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            addTextChangedListener(object : android.text.TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: android.text.Editable?) {
-                    val query = s?.toString().orEmpty()
-                    val hits = filterShieldSettings(col, query, saved)
-                    (col.parent as? ScrollView)?.scrollTo(0, 0)
-                    noResult.visibility = if (query.isNotBlank() && hits == 0) View.VISIBLE else View.GONE
-                }
-            })
-        }
-        wrap.addView(input)
-        wrap.addView(noResult)
-        return wrap
     }
 
     private fun maybeShowOnboarding() {
@@ -4048,44 +3426,50 @@ class MainDialerActivity : AppCompatActivity() {
         }
     }
 
-    /** Công tắc dạng ô vuông cho lưới: biểu tượng và công tắc ở trên, tên và giải thích ở dưới. */
+    /** Công tắc dạng hàng; các hàng liền nhau dính thành một tấm kính. */
     private fun buildToggleTile(iconRes: Int, title: String, subtitle: String, checked: Boolean, onChanged: (Boolean) -> Unit): View {
-        val d = resources.displayMetrics.density
         val sw = LiquidGlassSwitch(this).apply {
             setCheckedImmediate(checked)
             onCheckedChanged = { next -> triggerHaptic(); onChanged(next) }
         }
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(FrameLayout(this@MainDialerActivity).apply {
-                background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 21f, tintColor = palette.accentEmerald, tintStrength = 0.24f)
-                addView(vecIcon(iconRes, 20f, if (palette.isDark) palette.textPrimary else palette.accentEmeraldDeep), FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.CENTER))
-            }, LinearLayout.LayoutParams(dp(42f), dp(42f)))
-            addView(View(this@MainDialerActivity), LinearLayout.LayoutParams(0, 1, 1f))
+        if (iconRes == R.drawable.ic_shield_check) shieldSwitch = sw
+        return settingsRow(iconRes, title, palette.accentEmerald).apply {
+            (getTag(R.id.liquid_arrange) as TextView).text = subtitle
+            setTag(R.id.liquid_arrange, null)
             addView(sw)
+            BentoLayout.setRow(this)
+        }
+    }
+
+    /** Khung chung của một hàng: hình trong vòng tròn, tên và dòng phụ. Dòng phụ nằm trong thẻ của view. */
+    private fun settingsRow(iconRes: Int, title: String, tint: Int): LinearLayout {
+        val d = resources.displayMetrics.density
+        val ink = if (palette.isDark) com.example.coloros17dialer.ui.glass.LiquidStyle.mix(tint, Color.WHITE, 0.25f) else com.example.coloros17dialer.ui.glass.LiquidStyle.mix(tint, Color.BLACK, 0.34f)
+        val note = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextColor(palette.textSecondary)
+            maxLines = 2
         }
         return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(15f), dp(15f), dp(15f), dp(15f))
-            minimumHeight = dp(150f)
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 26f)
-            addView(top)
-            addView(View(this@MainDialerActivity), LinearLayout.LayoutParams(1, 0, 1f))
-            addView(TextView(this@MainDialerActivity).apply {
-                text = title
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(palette.textPrimary)
-                setPadding(0, dp(14f), 0, 0)
-            })
-            addView(TextView(this@MainDialerActivity).apply {
-                text = subtitle
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setTextColor(palette.textSecondary)
-                setPadding(0, dp(3f), 0, 0)
-            })
-            BentoLayout.setHalf(this, true)
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(66f)
+            setPadding(dp(15f), dp(10f), dp(15f), dp(10f))
+            addView(FrameLayout(this@MainDialerActivity).apply {
+                background = com.example.coloros17dialer.ui.glass.avatarGlass(palette, d, 20f, tint)
+                addView(vecIcon(iconRes, 20f, ink), FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(dp(40f), dp(40f)).apply { marginEnd = dp(13f) })
+            addView(LinearLayout(this@MainDialerActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@MainDialerActivity).apply {
+                    text = title
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    setTextColor(palette.textPrimary)
+                })
+                addView(note)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10f) })
+            setTag(R.id.liquid_arrange, note)
         }
     }
 
@@ -4570,7 +3954,7 @@ class MainDialerActivity : AppCompatActivity() {
             ) { copyPhoneNumberToClipboard(contact.phoneNumber) },
             FloatingGlassContextPopup.QuickAction(
                 iconRes = R.drawable.ic_sms_quick,
-                label = "SMS",
+                label = "Nhắn tin",
                 accentColor = palette.accentAmber
             ) { ZaloLauncher.openSmsComposer(this, contact.normalizedNumber) },
             FloatingGlassContextPopup.QuickAction(
@@ -4652,7 +4036,7 @@ class MainDialerActivity : AppCompatActivity() {
             },
             FloatingGlassContextPopup.MenuRow(
                 iconRes = R.drawable.ic_poster_photo,
-                title = "Contact Poster 3D",
+                title = "Ảnh nền cuộc gọi",
                 accentColor = palette.accentEmerald
             ) { showPosterOptionsSheet(contact.normalizedNumber, contact.name) },
             FloatingGlassContextPopup.MenuRow(
@@ -4686,7 +4070,7 @@ class MainDialerActivity : AppCompatActivity() {
                 AppShortcutPublisher.refreshDynamicShortcuts(this, prefs)
                 SlateGlassDialerWidgetProvider.refreshAllWidgets(this)
                 Toast.makeText(this, "Đã gắn ${contact.name} vào phím $digit", Toast.LENGTH_SHORT).show()
-                rebuildKeypadDrawerOnly()
+                keypadScreen.refreshSpeedDial()
             }
         }
         LiquidGlassBottomSheet.showActions(
@@ -4731,7 +4115,7 @@ class MainDialerActivity : AppCompatActivity() {
                 ) {
                     prefs.setSpeedDial(digit, c.name, c.normalizedNumber)
                     Toast.makeText(this, "Đã gắn ${c.name} vào phím $digit", Toast.LENGTH_SHORT).show()
-                    rebuildKeypadDrawerOnly()
+                    keypadScreen.refreshSpeedDial()
                     rebuildShieldPageOnly()
                 }
             )
@@ -4757,7 +4141,7 @@ class MainDialerActivity : AppCompatActivity() {
                         val name = repo.findContactNameByNumber(norm) ?: VietnamesePhoneClassifier.formatDisplayNumber(norm)
                         prefs.setSpeedDial(digit, name, norm)
                         Toast.makeText(this, "Đã gắn $name vào phím $digit", Toast.LENGTH_SHORT).show()
-                        rebuildKeypadDrawerOnly()
+                        keypadScreen.refreshSpeedDial()
                         rebuildShieldPageOnly()
                     }
                 }
@@ -4772,7 +4156,7 @@ class MainDialerActivity : AppCompatActivity() {
                 ) {
                     prefs.clearSpeedDial(digit)
                     Toast.makeText(this, "Đã gỡ phím $digit", Toast.LENGTH_SHORT).show()
-                    rebuildKeypadDrawerOnly()
+                    keypadScreen.refreshSpeedDial()
                     rebuildShieldPageOnly()
                 }
             )
@@ -4891,32 +4275,9 @@ class MainDialerActivity : AppCompatActivity() {
     }
 
     private fun showCallBackReminderSheet(rawNumber: String, displayName: String) {
-        val options = listOf(
-            "Sau 15 phút" to 15,
-            "Sau 30 phút" to 30,
-            "Sau 1 giờ" to 60,
-            "Sau 2 giờ" to 120
-        )
-        LiquidGlassBottomSheet.showActions(
-            context = this,
-            palette = palette,
-            title = "Nhắc gọi lại · $displayName",
-            subtitle = "Hệ thống sẽ gửi thông báo kèm nút Gọi ngay khi đến giờ",
-            actions = options.map { (label, mins) ->
-                LiquidGlassBottomSheet.ActionRow(
-                    iconRes = R.drawable.ic_alarm_callback,
-                    title = label,
-                    accentColor = palette.accentEmerald
-                ) {
-                    val ok = CallBackReminderScheduler.scheduleReminder(this, rawNumber, displayName, mins)
-                    Toast.makeText(
-                        this,
-                        if (ok) "Đã hẹn nhắc gọi lại $displayName ($label)" else "Không thể đặt lời nhắc.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        )
+        ReminderSheet.show(this, palette, displayName, rawNumber) { ok, text ->
+            Toast.makeText(this, if (ok) "Sẽ nhắc gọi lại $displayName $text" else "Không đặt được lời nhắc", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun showPosterOptionsSheet(normalizedNumber: String, displayName: String) {
@@ -5416,7 +4777,7 @@ class MainDialerActivity : AppCompatActivity() {
         if (currentTab != 0) {
             switchToTab(0, animate = true)
         }
-        keypadRefreshFn?.invoke()
+        keypadScreen.refresh()
         setKeypadOpen(true, animate = true)
     }
 
@@ -5444,9 +4805,7 @@ class MainDialerActivity : AppCompatActivity() {
                     CallLog.Calls.REJECTED_TYPE -> "Đã từ chối"
                     else -> "Gọi đến"
                 }
-                val rel = DateUtils.getRelativeTimeSpanString(
-                    c.timestampMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
-                )
+                val rel = CallTimeText.ago(c.timestampMs, System.currentTimeMillis())
                 val durStr = ContactMaintenanceEngine.formatDurationVi(c.durationSec)
                 val accent = when (c.callType) {
                     CallLog.Calls.MISSED_TYPE, CallLog.Calls.BLOCKED_TYPE -> palette.accentCoral

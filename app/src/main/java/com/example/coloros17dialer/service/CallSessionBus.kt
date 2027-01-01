@@ -298,19 +298,34 @@ object CallSessionBus {
         return true
     }
 
-    /** Gửi âm phím tổng đài. Giữ âm một nhịp ngắn vì nhiều tổng đài bỏ qua âm quá ngắn. */
+    private val toneQueue = ArrayDeque<Char>()
+    private var tonePlaying = false
+
+    /**
+     * Gửi âm phím tổng đài. Giữ âm một nhịp ngắn vì nhiều tổng đài bỏ qua âm quá ngắn, và xếp hàng các phím
+     * bấm dồn: gửi chồng lên nhau thì tổng đài nghe thiếu số.
+     */
     fun playDtmf(digit: Char) {
-        val c = activeCall ?: return
-        try {
-            c.playDtmfTone(digit)
-            mainHandler.postDelayed({
-                try {
-                    c.stopDtmfTone()
-                } catch (_: Throwable) {
-                }
-            }, DTMF_TONE_MS)
-        } catch (_: Throwable) {
+        mainHandler.post {
+            toneQueue.addLast(digit)
+            if (!tonePlaying) nextTone()
         }
+    }
+
+    private fun nextTone() {
+        val c = activeCall
+        val digit = toneQueue.removeFirstOrNull()
+        if (c == null || digit == null) {
+            toneQueue.clear()
+            tonePlaying = false
+            return
+        }
+        tonePlaying = true
+        try { c.playDtmfTone(digit) } catch (_: Throwable) { }
+        mainHandler.postDelayed({
+            try { c.stopDtmfTone() } catch (_: Throwable) { }
+            mainHandler.postDelayed({ nextTone() }, DTMF_GAP_MS)
+        }, DTMF_TONE_MS)
     }
 
     // ---- âm thanh: luôn lấy trạng thái thật từ Telecom --------------------------------------
@@ -359,5 +374,7 @@ object CallSessionBus {
     }
 
     private const val DTMF_TONE_MS = 140L
+    /** Khoảng lặng giữa hai âm để tổng đài tách được hai phím giống nhau. */
+    private const val DTMF_GAP_MS = 60L
     private const val SCREENED_TTL_MS = 2 * 60 * 1000L
 }

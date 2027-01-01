@@ -2,24 +2,30 @@ package com.example.coloros17dialer.ui
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.provider.CallLog
-import android.text.format.DateUtils
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import com.example.coloros17dialer.R
 import com.example.coloros17dialer.core.model.ContactItem
 import com.example.coloros17dialer.core.model.RecentCallItem
+import com.example.coloros17dialer.core.spam.VietnamesePhoneClassifier
+import com.example.coloros17dialer.core.util.CallTimeText
+import com.example.coloros17dialer.ui.glass.GlassActionBar
+import com.example.coloros17dialer.ui.glass.GlassRows
 import com.example.coloros17dialer.ui.glass.LiquidGlassBottomSheet
+import com.example.coloros17dialer.ui.glass.ReminderSheet
+import com.example.coloros17dialer.ui.glass.RoundGlassAction
+import com.example.coloros17dialer.ui.glass.letterAvatar
 import com.example.coloros17dialer.ui.glass.UnifiedGlassTokens
 
 /** Các thao tác mà màn chi tiết liên hệ gọi ngược về màn hình chính. */
@@ -64,209 +70,122 @@ object ContactDetailDialog {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { this.topMargin = dp(topMargin) }
 
-        fun card(): LinearLayout = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 22f, rimStrength = 0.7f)
-        }
-
-        fun roundButton(label: String, description: String, color: Int, onClick: () -> Unit): TextView =
-            text(label, 20f, color, true).apply {
-                gravity = Gravity.CENTER
-                contentDescription = description
-                layoutParams = LinearLayout.LayoutParams(dp(46f), dp(46f))
-                background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 23f)
-                setOnClickListener { onClick() }
-                UnifiedGlassTokens.attachSpringPress(this)
-            }
-
+        val accent = if (palette.isDark) palette.accentEmerald else palette.accentEmeraldDeep
         val column = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f), dp(10f), dp(16f), dp(28f))
+            clipChildren = false
+            setPadding(dp(14f), dp(26f), dp(14f), dp(112f))
         }
-
-        // Thanh trên: quay lại và ghim yêu thích
-        val top = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-        top.addView(roundButton("‹", "Quay lại", palette.textPrimary) { dialog.dismiss() })
-        top.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(
-            roundButton(
-                if (contact.isStarred) "★" else "☆",
-                if (contact.isStarred) "Bỏ khỏi Yêu thích" else "Thêm vào Yêu thích",
-                palette.accentAmber
-            ) {
-                actions.toggleStar()
-                dialog.dismiss()
-            }
-        )
-        column.addView(top, matchWrap())
 
         // Ảnh đại diện và tên
-        val avatar = text(contact.name.trim().firstOrNull()?.uppercase() ?: "?", 44f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER
-            background = UnifiedGlassTokens.glassCard(
-                palette, d, radiusDp = 56f,
-                tintColor = if (contact.isStarred) palette.accentAmber else palette.accentEmerald,
-                tintStrength = 0.45f
-            )
-        }
+        val avatar = letterAvatar(activity, palette, contact.name, 116f, if (contact.isStarred) palette.accentAmber else palette.accentEmerald)
         actions.bindPhoto(avatar, contact.photoUri)
-        column.addView(
-            avatar,
-            LinearLayout.LayoutParams(dp(112f), dp(112f)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = dp(4f)
-            }
-        )
-        column.addView(text(contact.name, 27f, palette.textPrimary, true).apply { gravity = Gravity.CENTER }, matchWrap(12f))
+        column.addView(avatar, LinearLayout.LayoutParams(dp(116f), dp(116f)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        column.addView(text(contact.name, 29f, palette.textPrimary, true).apply { gravity = Gravity.CENTER }, matchWrap(16f))
         val numbers = listOf(contact) + contact.extraNumbers
         column.addView(
             text(
-                if (numbers.size > 1) "${numbers.size} số điện thoại" else contact.phoneNumber,
-                13.5f, palette.textSecondary
+                if (numbers.size > 1) "${numbers.size} số điện thoại"
+                else "${VietnamesePhoneClassifier.formatDisplayNumber(contact.normalizedNumber)} · ${VietnamesePhoneClassifier.detectVietnameseCarrier(contact.normalizedNumber)}".trim(' ', '·'),
+                15.5f, palette.textSecondary
             ).apply { gravity = Gravity.CENTER },
-            matchWrap(2f)
+            matchWrap(4f)
         )
 
         // Hàng thao tác nhanh
-        val actionRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        fun actionTile(iconRes: Int, label: String, tint: Int, onClick: () -> Unit) {
-            val tile = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 20f, tintColor = tint, tintStrength = 0.22f)
-                contentDescription = label
-                addView(ImageView(activity).apply {
-                    setImageResource(iconRes)
-                    setColorFilter(tint)
-                }, LinearLayout.LayoutParams(dp(22f), dp(22f)))
-                addView(
-                    text(label, 12f, palette.textPrimary, true).apply {
-                        gravity = Gravity.CENTER
-                        setPadding(0, dp(6f), 0, 0)
-                    },
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                )
-                setOnClickListener {
-                    dialog.dismiss()
-                    onClick()
-                }
-            }
-            UnifiedGlassTokens.attachSpringPress(tile)
-            actionRow.addView(tile, LinearLayout.LayoutParams(0, dp(72f), 1f).apply { marginStart = dp(4f); marginEnd = dp(4f) })
+        val quick = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
+        fun action(icon: Int, label: String, close: Boolean = true, onClick: () -> Unit) {
+            quick.addView(RoundGlassAction(activity, palette, icon, label, accent) {
+                if (close) dialog.dismiss()
+                onClick()
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        if (simCount >= 2) {
-            actionTile(R.drawable.ic_phone_filled, "SIM 1", palette.accentEmerald) { actions.call(contact.normalizedNumber, 0) }
-            actionTile(R.drawable.ic_phone_filled, "SIM 2", palette.accentEmerald) { actions.call(contact.normalizedNumber, 1) }
-        } else {
-            actionTile(R.drawable.ic_phone_filled, "Gọi", palette.accentEmerald) { actions.call(contact.normalizedNumber, null) }
+        var noteLine: TextView? = null
+        fun editNote() = LiquidGlassBottomSheet.showTextInput(
+            context = activity,
+            palette = palette,
+            title = "Ghi chú",
+            subtitle = "Hiện lại khi ${contact.name} gọi đến",
+            hint = "Ví dụ: hỏi lại lịch giao hàng",
+            initialText = actions.loadNote(contact.normalizedNumber)
+        ) { value ->
+            actions.saveNote(contact.normalizedNumber, value.trim())
+            noteLine?.text = value.trim().ifBlank { "Chưa có" }
         }
-        actionTile(R.drawable.ic_sms_quick, "SMS", palette.accentAmber) { actions.sms(contact.normalizedNumber) }
-        actionTile(R.drawable.ic_zalo_chat, "Zalo", palette.accentCobalt) { actions.zalo(contact.normalizedNumber) }
-        column.addView(actionRow, matchWrap(16f))
+        action(R.drawable.ic_sms_quick, "Nhắn tin") { actions.sms(contact.normalizedNumber) }
+        action(R.drawable.ic_chat_multi, "Chat") { actions.zalo(contact.normalizedNumber) }
+        action(R.drawable.ic_call_note, "Ghi chú", close = false) { editNote() }
+        action(R.drawable.ic_share_vcard, "Chia sẻ", close = false) {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, (listOf(contact.name) + numbers.map { it.phoneNumber }).joinToString("\n"))
+            try { activity.startActivity(Intent.createChooser(send, "Chia sẻ liên hệ")) } catch (_: Throwable) { }
+        }
+        column.addView(quick, matchWrap(22f))
 
-        // Các số điện thoại
-        val numberCard = card()
-        for (item in numbers) {
-            val row = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-            row.addView(
-                text(item.phoneNumber, 16f, palette.textPrimary).apply { setPadding(0, dp(10f), 0, dp(10f)) },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            val callButton = ImageView(activity).apply {
-                setImageResource(R.drawable.ic_phone_filled)
-                setColorFilter(palette.accentEmerald)
-                setPadding(dp(13f), dp(13f), dp(13f), dp(13f))
-                contentDescription = "Gọi ${item.phoneNumber}"
-                background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 23f)
-                setOnClickListener {
-                    dialog.dismiss()
-                    actions.call(item.normalizedNumber, null)
-                }
-            }
-            UnifiedGlassTokens.attachSpringPress(callButton)
-            row.addView(callButton, LinearLayout.LayoutParams(dp(46f), dp(46f)))
-            numberCard.addView(row, matchWrap())
-        }
-        column.addView(numberCard, matchWrap(14f))
+        // Nhiều số: mỗi số một hàng, chạm để gọi
+        if (numbers.size > 1) column.addView(GlassRows(activity, palette).apply {
+            numbers.forEach { item -> add(R.drawable.ic_phone_filled, item.phoneNumber) { dialog.dismiss(); actions.call(item.normalizedNumber, null) } }
+        }, matchWrap(22f))
 
-        // Ghi chú (hiện lại khi người này gọi đến)
-        val noteCard = card()
-        noteCard.addView(text("Ghi chú", 12.5f, palette.textSecondary, true))
-        val saved = actions.loadNote(contact.normalizedNumber)
-        val noteTv = text(saved.ifBlank { "Chạm để thêm ghi chú" }, 15f, palette.textPrimary).apply {
-            setPadding(0, dp(6f), 0, dp(4f))
-        }
-        noteCard.addView(noteTv)
-        noteCard.setOnClickListener {
-            LiquidGlassBottomSheet.showTextInput(
-                context = activity,
-                palette = palette,
-                title = "Ghi chú cho ${contact.name}",
-                subtitle = "Ghi chú hiện lại khi người này gọi đến",
-                hint = "Ví dụ: hỏi lại lịch giao hàng",
-                initialText = actions.loadNote(contact.normalizedNumber)
-            ) { value ->
-                actions.saveNote(contact.normalizedNumber, value)
-                noteTv.text = value.ifBlank { "Chạm để thêm ghi chú" }
-            }
-        }
-        column.addView(noteCard, matchWrap(12f))
-
-        // Lịch sử gần đây
-        val historyCard = card()
-        historyCard.addView(text("Cuộc gọi gần đây", 12.5f, palette.textSecondary, true))
-        if (history.isEmpty()) {
-            historyCard.addView(text("Chưa có cuộc gọi", 14f, palette.textPrimary).apply { setPadding(0, dp(8f), 0, dp(4f)) })
-        }
-        for (call in history.take(8)) {
-            val missed = call.callType == CallLog.Calls.MISSED_TYPE
+        // Lịch sử gần đây và các việc khác
+        val rows = GlassRows(activity, palette)
+        for (call in history.take(4)) {
             val kind = when (call.callType) {
-                CallLog.Calls.OUTGOING_TYPE -> "↗ Gọi đi"
-                CallLog.Calls.MISSED_TYPE -> "↙ Nhỡ"
-                CallLog.Calls.REJECTED_TYPE -> "↙ Đã từ chối"
-                CallLog.Calls.BLOCKED_TYPE -> "↙ Đã chặn"
-                else -> "↙ Gọi đến"
+                CallLog.Calls.OUTGOING_TYPE -> "Gọi đi"
+                CallLog.Calls.MISSED_TYPE -> "Gọi nhỡ"
+                CallLog.Calls.REJECTED_TYPE -> "Đã từ chối"
+                CallLog.Calls.BLOCKED_TYPE -> "Đã chặn"
+                else -> "Gọi đến"
             }
-            val whenText = DateUtils.getRelativeTimeSpanString(
-                call.timestampMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
-            ).toString()
-            val length = if (call.durationSec > 0) " · ${call.durationSec / 60}:${(call.durationSec % 60).toString().padStart(2, '0')}" else ""
-            historyCard.addView(
-                text(
-                    "$kind  ·  $whenText$length  ·  ${call.simSlotLabel}",
-                    13.5f,
-                    if (missed) palette.accentCoral else palette.textPrimary
-                ).apply { setPadding(0, dp(9f), 0, dp(3f)) }
-            )
-        }
-        column.addView(historyCard, matchWrap(12f))
-
-        // Sửa và chặn
-        fun wideButton(label: String, color: Int, onClick: () -> Unit) {
-            val button = text(label, 14.5f, color, true).apply {
-                gravity = Gravity.CENTER
-                background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 18f, rimStrength = 0.7f)
-                setOnClickListener {
-                    dialog.dismiss()
-                    onClick()
-                }
+            val length = when {
+                call.durationSec >= 60 -> "${call.durationSec / 60}p${(call.durationSec % 60).toString().padStart(2, '0')}s"
+                call.durationSec > 0 -> "${call.durationSec}s"
+                else -> ""
             }
-            UnifiedGlassTokens.attachSpringPress(button)
-            column.addView(button, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48f)).apply { topMargin = dp(12f) })
+            rows.add(R.drawable.ic_nav_recents, kind, note = listOf(CallTimeText.ago(call.timestampMs, System.currentTimeMillis()), call.simSlotLabel, length).filter { it.isNotBlank() }.joinToString(" · "), onClick = null)
         }
-        wideButton("Sửa tên / số liên hệ", palette.textPrimary) { actions.edit() }
-        wideButton("Chặn số này", palette.accentCoral) { actions.block(contact.normalizedNumber) }
+        noteLine = rows.add(R.drawable.ic_call_note, "Ghi chú", note = actions.loadNote(contact.normalizedNumber).ifBlank { "Chưa có" }) { editNote() }.tag as? TextView
+        rows.add(R.drawable.ic_alarm_callback, "Nhắc gọi lại") {
+            ReminderSheet.show(activity, palette, contact.name, contact.normalizedNumber) { ok, spoken ->
+                Toast.makeText(activity, if (ok) "Sẽ nhắc gọi lại ${contact.name} $spoken" else "Không đặt được lời nhắc", Toast.LENGTH_LONG).show()
+            }
+        }
+        rows.add(R.drawable.ic_edit_pen, "Sửa liên hệ") { dialog.dismiss(); actions.edit() }
+        rows.add(R.drawable.ic_list_block, "Chặn số này", palette.accentCoral) { dialog.dismiss(); actions.block(contact.normalizedNumber) }
+        column.addView(rows, matchWrap(22f))
 
         val scroll = ScrollView(activity).apply {
             isVerticalScrollBarEnabled = false
+            clipToPadding = false
             addView(column)
         }
-        val root = FrameLayout(activity).apply {
-            background = UnifiedGlassTokens.screenBackdrop(palette)
-            fitsSystemWindows = true
-            addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val bar = GlassActionBar(activity, palette)
+            .side(R.drawable.ic_g_back, "Quay lại") { dialog.dismiss() }
+            .green(R.drawable.ic_phone_filled, "Gọi") { dialog.dismiss(); actions.call(contact.normalizedNumber, null) }
+            .orb(if (contact.isStarred) R.drawable.ic_star_filled else R.drawable.ic_g_star, "", if (palette.isDark) palette.accentAmber else Color.parseColor("#B45309")) {
+                actions.toggleStar()
+                dialog.dismiss()
+            }
+        bar.orb.contentDescription = if (contact.isStarred) "Bỏ khỏi Yêu thích" else "Thêm vào Yêu thích"
+        if (simCount >= 2) {
+            bar.main.setOnLongClickListener {
+                dialog.dismiss()
+                LiquidGlassBottomSheet.showActions(activity, palette, "Gọi bằng SIM nào?", contact.name, (0 until simCount).map { slot ->
+                    LiquidGlassBottomSheet.ActionRow(R.drawable.ic_sim_card, "SIM ${slot + 1}") { actions.call(contact.normalizedNumber, slot) }
+                })
+                true
+            }
         }
+        val root = FrameLayout(activity).apply {
+            fitsSystemWindows = true
+            clipChildren = false
+            addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+                marginStart = dp(14f); marginEnd = dp(14f); bottomMargin = dp(10f)
+            })
+        }
+        UnifiedGlassTokens.attachScreen(root, palette)
+        com.example.coloros17dialer.ui.glass.LiquidBehind.page(root)
         dialog.setContentView(root)
         dialog.window?.apply {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)

@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.CallLog
 import android.provider.ContactsContract
-import android.text.format.DateUtils
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
@@ -368,11 +367,9 @@ class TelecomRepository(private val context: Context) {
                         val ts = c.getLong(1)
                         val durSec = c.getLong(2)
                         val type = c.getInt(3)
-                        val rel = DateUtils.getRelativeTimeSpanString(
-                            ts, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
-                        )
+                        val rel = com.example.coloros17dialer.core.util.CallTimeText.ago(ts, System.currentTimeMillis()).replaceFirstChar { it.lowercase() }
                         val typeStr = when (type) {
-                            CallLog.Calls.MISSED_TYPE -> "Nhỡ"
+                            CallLog.Calls.MISSED_TYPE -> "Gọi nhỡ"
                             CallLog.Calls.OUTGOING_TYPE -> "Gọi đi"
                             else -> "Gọi đến"
                         }

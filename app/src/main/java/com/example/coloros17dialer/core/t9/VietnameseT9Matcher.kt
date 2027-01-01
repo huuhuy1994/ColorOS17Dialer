@@ -18,22 +18,25 @@ object VietnameseT9Matcher {
         return diacriticRegex.replace(normalized, "").lowercase()
     }
 
+    /** Phím chứa chữ cái (đã bỏ dấu, viết thường); khoảng trắng nếu không nằm trên phím nào. */
+    fun charToT9(ch: Char): Char = when (ch) {
+        in 'a'..'c' -> '2'
+        in 'd'..'f' -> '3'
+        in 'g'..'i' -> '4'
+        in 'j'..'l' -> '5'
+        in 'm'..'o' -> '6'
+        in 'p'..'s' -> '7'
+        in 't'..'v' -> '8'
+        in 'w'..'z' -> '9'
+        in '0'..'9' -> ch
+        else -> ' '
+    }
+
     fun nameToT9Digits(name: String): String {
         val clean = stripVietnameseAccents(name)
         val sb = StringBuilder(clean.length)
         for (ch in clean) {
-            val digit = when (ch) {
-                in 'a'..'c' -> '2'
-                in 'd'..'f' -> '3'
-                in 'g'..'i' -> '4'
-                in 'j'..'l' -> '5'
-                in 'm'..'o' -> '6'
-                in 'p'..'s' -> '7'
-                in 't'..'v' -> '8'
-                in 'w'..'z' -> '9'
-                in '0'..'9' -> ch
-                else -> ' '
-            }
+            val digit = charToT9(ch)
             if (digit != ' ') sb.append(digit)
         }
         return sb.toString()

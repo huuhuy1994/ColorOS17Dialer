@@ -51,8 +51,16 @@ import com.example.coloros17dialer.core.util.formatCallDuration
 import com.example.coloros17dialer.core.storage.DialerPrefs
 import com.example.coloros17dialer.core.voice.CallerVoiceAnnouncer
 import com.example.coloros17dialer.service.CallSessionBus
+import com.example.coloros17dialer.ui.glass.ReminderSheet
 import com.example.coloros17dialer.ui.glass.CircleBitmapDrawable
 import com.example.coloros17dialer.ui.glass.AudioWaveformView
+import com.example.coloros17dialer.ui.glass.GlassActionBar
+import com.example.coloros17dialer.ui.glass.GlassGrid
+import com.example.coloros17dialer.ui.glass.GlassKeypadView
+import com.example.coloros17dialer.ui.glass.RoundGlassAction
+import com.example.coloros17dialer.ui.glass.avatarGlass
+import com.example.coloros17dialer.ui.glass.letterAvatar
+import com.example.coloros17dialer.ui.glass.setCappedTextSize
 import com.example.coloros17dialer.ui.glass.IncomingCallSliderView
 import com.example.coloros17dialer.ui.glass.LiquidGlassBottomSheet
 import com.example.coloros17dialer.ui.glass.LiveAudioRibbonWaveView
@@ -79,6 +87,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
     private lateinit var secondaryCallBanner: LinearLayout
     private lateinit var secondaryCallTitleTv: TextView
+    private lateinit var secondaryAvatar: TextView
     private lateinit var secondaryCallStateTv: TextView
     private lateinit var btnMergeSecondary: TextView
     private lateinit var btnSwapSecondary: TextView
@@ -131,7 +140,19 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     private var lastUiMode: Int = 0 // 0=init, 1=ringing, 2=active
 
     private var isDtmfOpen = false
-    private val tileViews = LinkedHashMap<String, LinearLayout>()
+    private var tiles: GlassGrid? = null
+    private val padActions = HashMap<String, RoundGlassAction>()
+    private var dtmfMasked = false
+    private var keypadAccent = 0
+    private lateinit var callBar: GlassActionBar
+    private lateinit var keypadPane: LinearLayout
+    private lateinit var callerChip: LinearLayout
+    private lateinit var chipAvatar: TextView
+    private lateinit var chipName: TextView
+    private lateinit var chipNote: TextView
+    private lateinit var maskBtn: ImageView
+    private lateinit var dtmfCountTv: TextView
+    private lateinit var btnMinimize: FrameLayout
     private var gestureMode = ""
     private var simPickerShownFor: Call? = null
     private var endingShown = false
@@ -141,6 +162,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     private val dtmfHistory = StringBuilder()
 
     private lateinit var rootFrame: FrameLayout
+    private lateinit var heroSection: LinearLayout
     private lateinit var shellCol: LinearLayout
     private lateinit var topCapsuleBox: LinearLayout
     private lateinit var topCapsuleIcon: ImageView
@@ -166,8 +188,6 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
     private lateinit var incomingControlsHost: LinearLayout
     private lateinit var sliderView: IncomingCallSliderView
     private lateinit var activeControlsHost: LinearLayout
-    private lateinit var activeGridContainer: LinearLayout
-    private lateinit var inlineDtmfContainer: LinearLayout
     private lateinit var dtmfTypedTv: TextView
 
     private val timerHandler = Handler(Looper.getMainLooper())
@@ -210,6 +230,14 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         }
 
         buildUnifiedInCallUi()
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isDtmfOpen) { toggleDtmfSmooth(false); return }
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+                isEnabled = true
+            }
+        })
         CallSessionBus.addListener(this)
 
         val call = CallSessionBus.activeCall
@@ -314,9 +342,8 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
     private fun buildUnifiedInCallUi() {
         val d = resources.displayMetrics.density
-        rootFrame = FrameLayout(this).apply {
-            background = UnifiedGlassTokens.screenBackdrop(palette)
-        }
+        rootFrame = FrameLayout(this).apply { clipChildren = false }
+        UnifiedGlassTokens.attachScreen(rootFrame, palette)
 
         shellCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -340,8 +367,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14f), 0, dp(14f), 0)
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 17f, isCapsuleDock = true)
-            elevation = dpf(4f)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 20f, isCapsuleDock = true)
         }
         topCapsuleIcon = vecIcon(R.drawable.ic_shield_filled, 14f, palette.accentEmerald).apply {
             (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(7f)
@@ -351,10 +377,11 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             layoutParams = LinearLayout.LayoutParams(dp(28f), dp(16f)).apply { marginEnd = dp(6f) }
         }
         topCapsuleTv = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            fontFeatureSettings = "tnum"
             setTextColor(palette.textPrimary)
-            text = "Khiên AI · Cuộc gọi"
+            text = "Cuộc gọi"
         }
         waveRight = AudioWaveformView(this, palette.accentEmerald, phaseOffset = 1.6f).apply {
             visibility = View.GONE
@@ -367,16 +394,16 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
         topHeaderBar.addView(
             topCapsuleBox,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(34f), Gravity.CENTER)
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(40f), Gravity.CENTER)
         )
 
-        val btnMinimize = FrameLayout(this).apply {
+        btnMinimize = FrameLayout(this).apply {
             contentDescription = "Thu nhỏ cuộc gọi"
-            layoutParams = FrameLayout.LayoutParams(dp(34f), dp(34f), Gravity.END or Gravity.CENTER_VERTICAL)
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 17f, isCapsuleDock = true)
+            layoutParams = FrameLayout.LayoutParams(dp(44f), dp(44f), Gravity.END or Gravity.CENTER_VERTICAL)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 22f, isCapsuleDock = true)
             addView(
-                vecIcon(R.drawable.ic_minimize_pip, 16f, palette.textPrimary),
-                FrameLayout.LayoutParams(dp(16f), dp(16f), Gravity.CENTER)
+                vecIcon(R.drawable.ic_minimize_pip, 21f, palette.textPrimary),
+                FrameLayout.LayoutParams(dp(21f), dp(21f), Gravity.CENTER)
             )
             setOnClickListener {
                 vibrateOnce(14L)
@@ -400,11 +427,11 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         btnAddCall = FrameLayout(this).apply {
             contentDescription = "Gọi thêm người"
             visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(dp(34f), dp(34f), Gravity.START or Gravity.CENTER_VERTICAL)
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 17f, isCapsuleDock = true)
+            layoutParams = FrameLayout.LayoutParams(dp(44f), dp(44f), Gravity.START or Gravity.CENTER_VERTICAL)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 22f, isCapsuleDock = true)
             addView(
-                vecIcon(R.drawable.ic_call_add, 18f, palette.textPrimary),
-                FrameLayout.LayoutParams(dp(18f), dp(18f), Gravity.CENTER)
+                vecIcon(R.drawable.ic_call_add, 21f, palette.textPrimary),
+                FrameLayout.LayoutParams(dp(21f), dp(21f), Gravity.CENTER)
             )
             setOnClickListener {
                 vibrateOnce(14L)
@@ -415,7 +442,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         topHeaderBar.addView(btnAddCall)
 
         // 2. Center Hero Section: Glowing 3D Shield Medallion + Caller Title + Trust Badge + Dual-Ribbon Live Audio Wave!
-        val heroSection = LinearLayout(this).apply {
+        heroSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
@@ -460,7 +487,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         titleRow.addView(titleBadgeIcon)
 
         tvCallerSubtitle = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             setTextColor(palette.textSecondary)
             gravity = Gravity.CENTER
             setPadding(0, dp(4f), 0, dp(10f))
@@ -509,15 +536,13 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         )
         val avatarView = TextView(this).apply {
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 44f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            background = UnifiedGlassTokens.glassCard(
-                palette, d, radiusDp = 48f, tintColor = palette.accentEmerald, tintStrength = 0.7f
-            )
+            setTextColor(if (palette.isDark) 0xFF8AF2C8.toInt() else palette.accentEmeraldDeep)
+            background = avatarGlass(palette, d, 56f, palette.accentEmerald)
             visibility = View.GONE
         }
-        emblemFrame.addView(avatarView, FrameLayout.LayoutParams(dp(96f), dp(96f), Gravity.CENTER))
+        emblemFrame.addView(avatarView, FrameLayout.LayoutParams(dp(112f), dp(112f), Gravity.CENTER))
         callerAvatar = avatarView
         heroSection.addView(emblemFrame)
         heroSection.addView(titleRow)
@@ -632,102 +657,33 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         )
 
-        val btnQuickBlock = LinearLayout(this).apply {
+        fun quick(icon: Int, label: String, tint: Int, act: () -> Unit) = RoundGlassAction(this, palette, icon, label, tint) { vibrateOnce(16L); act() }
+        val accentInk = if (palette.isDark) palette.accentEmerald else palette.accentEmeraldDeep
+        val btnQuickTrust = quick(R.drawable.ic_check_circle, "Tin cậy", accentInk) {
+            if (!currentAssessment?.normalizedNumber.isNullOrEmpty()) {
+                repo.trustNumber(rawNumber)
+                currentAssessment = null
+                Toast.makeText(this, "Đã thêm vào danh sách tin cậy", Toast.LENGTH_SHORT).show()
+                quickTrustBtn?.visibility = View.GONE
+            }
+        }
+        quickTrustBtn = btnQuickTrust
+        val incomingRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
-            addView(vecIcon(R.drawable.ic_nav_shield, 14f, palette.textSecondary).apply {
-                (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6f)
-            })
-            addView(TextView(this@InCallActivity).apply {
-                text = "Chặn số ngay"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(palette.textPrimary)
-            })
-            setOnClickListener {
-                vibrateOnce(30L)
+            clipChildren = false
+            fun put(v: View) = addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            put(quick(R.drawable.ic_sms_quick, "Nhắn tin", accentInk) { showQuickRejectSmsSheet() })
+            put(quick(R.drawable.ic_alarm_callback, "Nhắc lại", accentInk) { remindLater() })
+            put(btnQuickTrust)
+            put(quick(R.drawable.ic_list_block, "Chặn", palette.textPrimary) {
                 repo.blockNumber(rawNumber, "Chặn nhanh khi gọi đến")
                 CallSessionBus.declineOrDisconnect()
-            }
-        }
-        UnifiedGlassTokens.attachSpringPress(btnQuickBlock)
-        val incomingFooterRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10f) }
-        }
-        (btnQuickBlock.layoutParams as LinearLayout.LayoutParams).topMargin = 0
-
-        val btnQuickTrust = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(8f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
-            contentDescription = "Thêm số này vào danh sách tin cậy"
-            addView(vecIcon(R.drawable.ic_check_circle, 14f, palette.accentEmerald).apply {
-                (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6f)
             })
-            addView(TextView(this@InCallActivity).apply {
-                text = "Tin cậy"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(palette.textPrimary)
-            })
-            setOnClickListener {
-                vibrateOnce(20L)
-                if (!currentAssessment?.normalizedNumber.isNullOrEmpty()) {
-                    repo.trustNumber(rawNumber)
-                    currentAssessment = null
-                    Toast.makeText(this@InCallActivity, "Đã thêm vào danh sách tin cậy", Toast.LENGTH_SHORT).show()
-                    visibility = View.GONE
-                }
-            }
         }
-        UnifiedGlassTokens.attachSpringPress(btnQuickTrust)
-        quickTrustBtn = btnQuickTrust
-
-        val btnQuickSms = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(8f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f)
-            addView(vecIcon(R.drawable.ic_sms_quick, 14f, palette.textPrimary).apply {
-                (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6f)
-            })
-            addView(TextView(this@InCallActivity).apply {
-                text = "Nhắn tin"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(palette.textPrimary)
-            })
-            setOnClickListener {
-                vibrateOnce(16L)
-                showQuickRejectSmsSheet()
-            }
-        }
-        UnifiedGlassTokens.attachSpringPress(btnQuickSms)
-
-        incomingFooterRow.addView(btnQuickSms)
-        incomingFooterRow.addView(btnQuickTrust)
-        incomingFooterRow.addView(btnQuickBlock)
-        incomingControlsHost.addView(incomingFooterRow)
+        incomingControlsHost.clipChildren = false
+        incomingControlsHost.addView(incomingRow, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(18f); marginEnd = dp(18f); bottomMargin = dp(18f)
+        })
 
         // 3B. Active In-Call 3x2 Glass Grid + Inline 3x4 DTMF + Wide Centered Coral "Kết thúc" Pill
         activeControlsHost = LinearLayout(this).apply {
@@ -738,124 +694,39 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
             visibility = View.GONE
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 36f)
-            setPadding(dp(14f), dp(14f), dp(14f), dp(16f))
+            clipChildren = false
         }
 
-        activeGridContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+        val grid = GlassGrid(this, palette, 3, dp(104f), TILES.map { (label, icon) -> GlassGrid.Item(icon, label = label) }) { i ->
+            vibrateOnce(14L)
+            handleActiveTileClick(TILES[i].first)
         }
-
-        val gridSpec = listOf(
-            listOf(
-                R.drawable.ic_call_speaker to TILE_SPEAKER,
-                R.drawable.ic_call_mic_off to TILE_MUTE,
-                R.drawable.ic_nav_keypad to TILE_KEYPAD
-            ),
-            listOf(
-                R.drawable.ic_call_note to TILE_NOTE,
-                R.drawable.ic_call_volume to TILE_VOLUME,
-                R.drawable.ic_call_hold to TILE_HOLD
-            )
-        )
-        tileViews.clear()
-
-        gridSpec.forEach { rowItems ->
-            val r = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(80f)
-                ).apply { bottomMargin = dp(11f) }
+        tiles = grid
+        grid.cell(0).apply {
+            contentDescription = "Loa ngoài. Nhấn giữ để bật hoặc tắt tự động mở loa khi đặt máy xuống"
+            setOnLongClickListener {
+                vibrateOnce(20L)
+                val next = !prefs.gestureSmartSpeakerFlat
+                prefs.gestureSmartSpeakerFlat = next
+                Toast.makeText(
+                    this@InCallActivity,
+                    if (next) "Tự động mở loa khi đặt máy xuống: Bật" else "Tự động mở loa khi đặt máy xuống: Tắt",
+                    Toast.LENGTH_SHORT
+                ).show()
+                true
             }
-            rowItems.forEachIndexed { idx, (iconRes, label) ->
-                val tile = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                        if (idx < rowItems.lastIndex) marginEnd = dp(11f)
-                    }
-                    background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 24f)
-                    contentDescription = label
-                    setOnClickListener {
-                        vibrateOnce(14L)
-                        handleActiveTileClick(label)
-                    }
-                    if (label == TILE_SPEAKER) {
-                        contentDescription = "Loa ngoài. Nhấn giữ để bật hoặc tắt tự động mở loa khi đặt máy xuống"
-                        setOnLongClickListener {
-                            vibrateOnce(20L)
-                            val next = !prefs.gestureSmartSpeakerFlat
-                            prefs.gestureSmartSpeakerFlat = next
-                            Toast.makeText(
-                                this@InCallActivity,
-                                if (next) "Tự động mở loa khi đặt máy xuống: Bật" else "Tự động mở loa khi đặt máy xuống: Tắt",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            true
-                        }
-                    }
-                }
-                UnifiedGlassTokens.attachSpringPress(tile)
-                tile.addView(vecIcon(iconRes, 24f, palette.textPrimary))
-                tile.addView(TextView(this).apply {
-                    text = label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    setTextColor(palette.textSecondary)
-                    gravity = Gravity.CENTER
-                    maxLines = 1
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
-                    setPadding(0, dp(6f), 0, 0)
-                })
-                tileViews[label] = tile
-                r.addView(tile)
-            }
-            activeGridContainer.addView(r)
         }
+        keypadPane = buildCallKeypad()
+        keypadPane.visibility = View.GONE
 
-        inlineDtmfContainer = buildInlineDtmfKeypad(d)
-        inlineDtmfContainer.visibility = View.GONE
-
-        // FIXED & UPGRADED: Wide Centered Luminous Coral Pill "Kết thúc" (Matches Source 35!)
-        val btnHangup = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(156f), dp(60f)).apply { topMargin = dp(10f) }
-            background = UnifiedGlassTokens.luminousActionButton(
-                palette.accentCoral, palette.accentCoralDeep, d, radiusDp = 30f
-            )
-            elevation = dpf(8f)
-            addView(vecIcon(R.drawable.ic_phone_end, 22f, Color.WHITE))
-            addView(TextView(this@InCallActivity).apply {
-                text = "Kết thúc"
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                setPadding(0, dp(1f), 0, 0)
-            })
-            setOnClickListener {
+        callBar = GlassActionBar(this, palette)
+            .red(R.drawable.ic_phone_end, "Kết thúc") {
                 vibrateOnce(26L)
                 CallSessionBus.declineOrDisconnect()
             }
-        }
-        UnifiedGlassTokens.attachSpringPress(btnHangup)
-
-        activeControlsHost.addView(activeGridContainer)
-        activeControlsHost.addView(inlineDtmfContainer)
-        activeControlsHost.addView(btnHangup)
+        activeControlsHost.addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        activeControlsHost.addView(callBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12f) })
+        refreshCallBar()
 
         // 1B. Multi-Call / Call Waiting Stacked Glass Banner (Visible when 2+ calls active)
         secondaryCallBanner = LinearLayout(this).apply {
@@ -866,21 +737,24 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 16f, tintColor = palette.accentCobalt, tintStrength = 0.24f)
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 30f)
             visibility = View.GONE
         }
+        secondaryAvatar = letterAvatar(this, palette, "", 40f)
+        secondaryCallBanner.addView(secondaryAvatar, LinearLayout.LayoutParams(dp(40f), dp(40f)).apply { marginEnd = dp(11f) })
         val secCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) }
         }
         secondaryCallTitleTv = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
         secondaryCallStateTv = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(palette.textSecondary)
             maxLines = 1
         }
@@ -889,12 +763,13 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
 
         btnSwapSecondary = TextView(this).apply {
             text = "Chuyển"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.accentEmerald)
-            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 12f, tintColor = palette.accentEmerald, tintStrength = 0.20f)
+            setTextColor(accentInk)
+            setPadding(dp(13f), 0, dp(13f), 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42f)).apply { marginEnd = dp(6f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 21f)
             setOnClickListener {
                 vibrateOnce(14L)
                 CallSessionBus.swapCalls()
@@ -902,12 +777,13 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         }
         btnMergeSecondary = TextView(this).apply {
             text = "Gộp"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.accentCobalt)
-            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) }
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 12f, tintColor = palette.accentCobalt, tintStrength = 0.20f)
+            setTextColor(palette.textPrimary)
+            setPadding(dp(13f), 0, dp(13f), 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42f)).apply { marginEnd = dp(6f) }
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 21f)
             setOnClickListener {
                 vibrateOnce(16L)
                 if (!CallSessionBus.mergeConference()) {
@@ -917,9 +793,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         }
         val btnEndSec = FrameLayout(this).apply {
             contentDescription = "Kết thúc cuộc gọi thứ hai"
-            layoutParams = LinearLayout.LayoutParams(dp(30f), dp(30f))
-            background = UnifiedGlassTokens.luminousActionButton(palette.accentCoral, palette.accentCoralDeep, d, radiusDp = 15f)
-            addView(vecIcon(R.drawable.ic_phone_end, 14f, Color.WHITE), FrameLayout.LayoutParams(dp(14f), dp(14f), Gravity.CENTER))
+            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f))
+            background = UnifiedGlassTokens.luminousActionButton(palette.accentCoral, palette.accentCoralDeep, d, radiusDp = 21f)
+            addView(vecIcon(R.drawable.ic_phone_end, 20f, Color.WHITE), FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.CENTER))
             setOnClickListener {
                 vibrateOnce(18L)
                 CallSessionBus.declineOrDisconnect(CallSessionBus.getSecondaryCall())
@@ -933,6 +809,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         shellCol.addView(topHeaderBar)
         shellCol.addView(secondaryCallBanner)
         shellCol.addView(heroSection)
+        shellCol.addView(keypadPane, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         driveBannerBox = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -996,115 +873,184 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         ViewCompat.requestApplyInsets(rootFrame)
     }
 
-    private fun buildInlineDtmfKeypad(d: Float): LinearLayout {
-        val box = LinearLayout(this).apply {
+    /**
+     * Bàn phím trong cuộc gọi. Phím nào bấm là tổng đài nhận ngay phím đó, nên không có nút xóa:
+     * bấm nhầm thì bấm phím quay lại của tổng đài.
+     */
+    private fun buildCallKeypad(): LinearLayout {
+        val d = resources.displayMetrics.density
+        val accent = if (palette.isDark) palette.accentEmerald else palette.accentEmeraldDeep
+        val pane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            clipChildren = false
         }
-
-        val topBar = LinearLayout(this).apply {
+        val chip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(36f)
-            ).apply { bottomMargin = dp(8f) }
+            setPadding(dp(8f), dp(7f), dp(20f), dp(7f))
+            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 29f)
         }
-        dtmfTypedTv = TextView(this).apply {
-            text = "Bàn phím tổng đài"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        chipAvatar = letterAvatar(this, palette, "", 42f)
+        chip.addView(chipAvatar, LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginEnd = dp(11f) })
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        chipName = TextView(this).apply {
+            setCappedTextSize(16f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = dp(210f)
         }
-        val btnHide = TextView(this).apply {
-            text = "Ẩn bàn phím"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(palette.accentEmerald)
-            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
-            background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 14f)
+        chipNote = TextView(this).apply {
+            setCappedTextSize(13f)
+            setTextColor(palette.textSecondary)
+            maxLines = 1
+        }
+        names.addView(chipName)
+        names.addView(chipNote)
+        chip.addView(names)
+        callerChip = chip
+        pane.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14f) })
+        pane.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        val digitsRow = FrameLayout(this)
+        dtmfTypedTv = TextView(this).apply {
+            setCappedTextSize(44f)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setTextColor(palette.textPrimary)
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.START
+            includeFontPadding = false
+            fontFeatureSettings = "tnum"
+        }
+        digitsRow.addView(dtmfTypedTv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply { marginStart = dp(50f); marginEnd = dp(50f) })
+        maskBtn = ImageView(this).apply {
+            setColorFilter(palette.textSecondary)
+            setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
             setOnClickListener {
                 vibrateOnce(12L)
-                toggleDtmfSmooth(false)
+                dtmfMasked = !dtmfMasked
+                refreshTyped()
             }
         }
-        topBar.addView(dtmfTypedTv)
-        topBar.addView(btnHide)
-        box.addView(topBar)
+        digitsRow.addView(maskBtn, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.END or Gravity.CENTER_VERTICAL))
+        pane.addView(digitsRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54f)))
+        dtmfCountTv = TextView(this).apply {
+            setCappedTextSize(14.5f)
+            setTextColor(palette.textSecondary)
+            gravity = Gravity.CENTER
+        }
+        pane.addView(dtmfCountTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
+        pane.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
-        val rows = listOf(
-            listOf("1", "2", "3"),
-            listOf("4", "5", "6"),
-            listOf("7", "8", "9"),
-            listOf("*", "0", "#")
-        )
-        for (row in rows) {
-            val r = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(50f)
-                ).apply { bottomMargin = dp(8f) }
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
+        padActions.clear()
+        listOf(TILE_MUTE to R.drawable.ic_call_mic_off, TILE_NOTE to R.drawable.ic_call_note, TILE_VOLUME to R.drawable.ic_call_volume, TILE_HOLD to R.drawable.ic_call_hold).forEach { (label, icon) ->
+            val item = RoundGlassAction(this, palette, icon, label, palette.textPrimary) {
+                vibrateOnce(14L)
+                handleActiveTileClick(label)
             }
-            row.forEachIndexed { idx, ch ->
-                val key = TextView(this).apply {
-                    text = ch
-                    gravity = Gravity.CENTER
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    setTextColor(palette.textPrimary)
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                        if (idx < 2) marginEnd = dp(8f)
-                    }
-                    background = UnifiedGlassTokens.glassCard(palette, d, radiusDp = 15f)
-                    setOnClickListener {
-                        vibrateOnce(12L)
-                        CallSessionBus.playDtmf(ch.first())
-                        dtmfHistory.append(ch)
-                        dtmfTypedTv.text = dtmfHistory.toString()
-                    }
-                }
-                UnifiedGlassTokens.attachSpringPress(key)
-                r.addView(key)
-            }
-            box.addView(r)
+            padActions[label] = item
+            actions.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        return box
+        pane.addView(actions, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(18f) })
+
+        pane.addView(GlassKeypadView(
+            this, palette,
+            mapOf('1' to "", '2' to "ABC", '3' to "DEF", '4' to "GHI", '5' to "JKL", '6' to "MNO", '7' to "PQRS", '8' to "TUV", '9' to "WXYZ"),
+            GlassKeypadView.keyHeightPx(this)
+        ) { ch ->
+            vibrateOnce(12L)
+            CallSessionBus.playDtmf(ch)
+            dtmfHistory.append(ch)
+            refreshTyped()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        refreshTyped()
+        chipNote.setTextColor(palette.textSecondary)
+        maskBtn.contentDescription = "Che số đã bấm"
+        dtmfTypedTv.setTextColor(palette.textPrimary)
+        if (!palette.isDark) dtmfCountTv.setTextColor(palette.textSecondary)
+        keypadAccent = accent
+        return pane
+    }
+
+    private fun refreshTyped() {
+        val n = dtmfHistory.length
+        dtmfTypedTv.text = when {
+            n == 0 -> "Bấm phím"
+            dtmfMasked -> "●".repeat(n.coerceAtMost(18))
+            else -> dtmfHistory.toString()
+        }
+        dtmfTypedTv.alpha = if (n == 0) 0.45f else 1f
+        dtmfTypedTv.letterSpacing = if (dtmfMasked && n > 0) 0.22f else 0f
+        dtmfTypedTv.textSize = (if (n == 0) 30f else if (dtmfMasked) 20f else 42f)
+        dtmfCountTv.text = when {
+            n == 0 -> "Tổng đài nhận ngay từng phím"
+            dtmfMasked -> "Đang che số · đã gửi $n phím"
+            else -> "Đã gửi $n phím"
+        }
+        maskBtn.setImageResource(if (dtmfMasked) R.drawable.ic_g_eye_off else R.drawable.ic_g_eye)
+        maskBtn.visibility = if (n == 0) View.INVISIBLE else View.VISIBLE
+    }
+
+    /** Nút bên trái và nút tròn đổi theo việc bàn phím đang mở hay đóng. */
+    private fun refreshCallBar() {
+        val accent = if (palette.isDark) palette.accentEmerald else palette.accentEmeraldDeep
+        if (isDtmfOpen) {
+            callBar.side(R.drawable.ic_chevron_down, "Ẩn bàn phím") { vibrateOnce(12L); toggleDtmfSmooth(false) }
+            val route = CallSessionBus.audioRoute
+            val on = route == CallAudioState.ROUTE_SPEAKER || route == CallAudioState.ROUTE_BLUETOOTH
+            callBar.orb(R.drawable.ic_call_speaker, if (route == CallAudioState.ROUTE_BLUETOOTH) "Tai nghe" else "Loa", if (on) accent else palette.textPrimary) {
+                vibrateOnce(14L)
+                handleActiveTileClick(TILE_SPEAKER)
+            }
+            callBar.orb.contentDescription = if (on) "Loa ngoài đang bật" else "Bật loa ngoài"
+        } else {
+            callBar.side(R.drawable.ic_minimize_pip, "Thu nhỏ cuộc gọi") { btnMinimize.performClick() }
+            callBar.orb(R.drawable.ic_call_add, "Thêm", palette.textPrimary) { vibrateOnce(14L); openAddCall() }
+            callBar.orb.contentDescription = "Gọi thêm người"
+        }
     }
 
     private fun toggleDtmfSmooth(showDtmf: Boolean) {
         isDtmfOpen = showDtmf
+        heroSection.visibility = if (showDtmf) View.GONE else View.VISIBLE
+        tiles?.visibility = if (showDtmf) View.GONE else View.VISIBLE
+        refreshCallBar()
+        refreshCallerChip()
         if (showDtmf) {
-            activeGridContainer.visibility = View.GONE
-            UnifiedGlassTokens.springRevealView(inlineDtmfContainer, slideFromY = dp(18f).toFloat(), startScale = 0.96f)
+            liveRibbonWave.stopAnimating()
+            UnifiedGlassTokens.springRevealView(keypadPane, slideFromY = dp(22f).toFloat(), startScale = 0.97f)
         } else {
-            inlineDtmfContainer.visibility = View.GONE
-            UnifiedGlassTokens.springRevealView(activeGridContainer, slideFromY = dp(18f).toFloat(), startScale = 0.96f)
+            keypadPane.visibility = View.GONE
+            if (lastUiMode == 2) liveRibbonWave.startAnimating()
+            UnifiedGlassTokens.springRevealView(heroSection, slideFromY = -dp(12f).toFloat(), startScale = 0.98f)
+            tiles?.let { UnifiedGlassTokens.springRevealView(it, slideFromY = dp(18f).toFloat(), startScale = 0.97f) }
         }
     }
 
+    /** Hai cuộc gọi cùng lúc thì tấm trên đã có tên, không cần lặp lại. */
+    private fun refreshCallerChip() {
+        if (!::callerChip.isInitialized) return
+        callerChip.visibility = if (secondaryCallBanner.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        val name = tvCallerTitle.text?.toString().orEmpty()
+        chipName.text = name
+        chipAvatar.text = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+        val a = currentAssessment
+        chipNote.text = listOfNotNull(if (a?.contactName != null) a.displayNumber else a?.categoryLabel, a?.carrierName).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+
     private fun setTile(name: String, active: Boolean, caption: String) {
-        val tile = tileViews[name] ?: return
-        val captionTv = tile.getChildAt(1) as? TextView
-        if (captionTv?.text?.toString() != caption) captionTv?.text = caption
-        if (tile.tag == active) return
-        tile.tag = active
-        tile.background = UnifiedGlassTokens.glassCard(
-            palette, resources.displayMetrics.density, radiusDp = 24f,
-            tintColor = if (active) palette.accentEmerald else null,
-            tintStrength = 0.26f
-        )
-        tile.isSelected = active
+        val i = TILES.indexOfFirst { it.first == name }
+        if (i >= 0) tiles?.set(i, active, caption)
+        padActions[name]?.setState(active, caption)
     }
 
     /** Vẽ lại các ô theo trạng thái thật của hệ thống, không dựa vào lần bấm trước. */
     private fun refreshTiles() {
-        if (tileViews.isEmpty()) return
+        if (tiles == null) return
         val route = CallSessionBus.audioRoute
         val speakerCaption = when (route) {
             CallAudioState.ROUTE_SPEAKER -> "Loa đang bật"
@@ -1118,6 +1064,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         setTile(TILE_MUTE, muted, if (muted) "Mic đang tắt" else TILE_MUTE)
         val held = CallSessionBus.getStateOf(CallSessionBus.activeCall) == Call.STATE_HOLDING
         setTile(TILE_HOLD, held, if (held) "Đang giữ máy" else TILE_HOLD)
+        refreshCallBar()
     }
 
     private fun handleActiveTileClick(label: String) {
@@ -1298,6 +1245,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         gestureMode = ""
         if (endingShown) return
         endingShown = true
+        if (isDtmfOpen) closeKeypadNow()
         if (lastUiMode == 0) {
             finish()
             return
@@ -1312,6 +1260,25 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         timerHandler.postDelayed(finishAfterEnd, END_NOTICE_MS)
     }
 
+    private fun closeKeypadNow() {
+        isDtmfOpen = false
+        keypadPane.visibility = View.GONE
+        heroSection.visibility = View.VISIBLE
+        heroSection.alpha = 1f
+        tiles?.visibility = View.VISIBLE
+        refreshCallBar()
+    }
+
+    /** Hẹn gọi lại rồi để chuông tắt; người gọi không thấy bị từ chối. */
+    private fun remindLater() {
+        val number = rawNumber
+        val name = tvCallerTitle.text?.toString().orEmpty().ifBlank { number }
+        ReminderSheet.show(this, palette, name, number) { ok, text ->
+            Toast.makeText(this, if (ok) "Sẽ nhắc gọi lại $name $text" else "Chưa đặt được lời nhắc", Toast.LENGTH_LONG).show()
+            if (ok) onFlipToSilence()
+        }
+    }
+
     private fun cancelEnding() {
         if (!endingShown) return
         endingShown = false
@@ -1322,10 +1289,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         lastUiMode = 0
         privacyRevealedForCall = false
         dtmfHistory.clear()
-        dtmfTypedTv.text = "Bàn phím tổng đài"
-        isDtmfOpen = false
-        inlineDtmfContainer.visibility = View.GONE
-        activeGridContainer.visibility = View.VISIBLE
+        dtmfMasked = false
+        refreshTyped()
+        closeKeypadNow()
     }
 
     override fun onCallUpdated(call: Call?, state: Int) {
@@ -1360,6 +1326,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     else -> "Đang hoạt động"
                 }
                 btnMergeSecondary.visibility = if (CallSessionBus.canMergeConference()) View.VISIBLE else View.GONE
+                secondaryAvatar.text = secondaryCallTitleTv.text.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
                 secondaryCallBanner.visibility = View.VISIBLE
             } else {
                 secondaryCallBanner.visibility = View.GONE
@@ -1410,7 +1377,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
             // Only rebuild SilkAurora backdrop if trust level actually changed (Zero wasted redraws!)
             if (lastAppliedTrustLevel != assessment.trustLevel) {
                 lastAppliedTrustLevel = assessment.trustLevel
-                rootFrame.background = UnifiedGlassTokens.screenBackdrop(palette, accent)
+                UnifiedGlassTokens.attachScreen(rootFrame, palette, accent)
                 val shieldIconRes = when (assessment.trustLevel) {
                     CallerTrustLevel.SCAM_BLOCKED -> R.drawable.ic_status_blocked
                     CallerTrustLevel.SUSPICIOUS_ANNOY -> R.drawable.ic_status_warning
@@ -1494,13 +1461,16 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 maskCallerPhoto = true
                 photoLookupNumber = null
                 callerAvatar?.visibility = View.GONE
+                medallionView.visibility = View.VISIBLE
                 trustPillIcon.setImageResource(R.drawable.ic_lock_privacy)
                 privacyUnlockBtn.visibility = View.VISIBLE
             } else {
                 privacyUnlockBtn.visibility = View.GONE
             }
 
+            refreshCallerChip()
             val targetMode = if (state == Call.STATE_RINGING) 1 else 2
+            if (targetMode == 1 && isDtmfOpen) closeKeypadNow()
             val modeChanged = (targetMode != lastUiMode)
             lastUiMode = targetMode
 
@@ -1539,7 +1509,7 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                 }
                 topCapsuleIcon.setColorFilter(accent)
                 topCapsuleBox.background = UnifiedGlassTokens.glassCard(
-                    palette, d, radiusDp = 17f, tintColor = accent, tintStrength = 0.26f, isCapsuleDock = true
+                    palette, d, radiusDp = 20f, tintColor = accent, tintStrength = 0.26f, isCapsuleDock = true
                 )
 
                 val allowRaiseAnswer = prefs.gestureRaiseToAnswer &&
@@ -1786,11 +1756,13 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         if (number.isEmpty()) {
             photoLookupNumber = null
             callerAvatar?.visibility = View.GONE
+                medallionView.visibility = View.VISIBLE
             return
         }
         if (number == photoLookupNumber) return
         photoLookupNumber = number
         callerAvatar?.visibility = View.GONE
+                medallionView.visibility = View.VISIBLE
         Thread {
             var name: String? = null
             var photo: android.graphics.Bitmap? = null
@@ -1831,17 +1803,10 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
                     avatarView.background = CircleBitmapDrawable(bitmap)
                 } else {
                     avatarView.text = contactName.trim().firstOrNull()?.uppercase() ?: "?"
-                    // Lót đặc bên dưới để hình khiên phía sau không lẫn vào chữ cái
-                    val base = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(androidx.core.graphics.ColorUtils.blendARGB(palette.accentEmerald, Color.BLACK, 0.34f))
-                    }
-                    avatarView.background = android.graphics.drawable.LayerDrawable(arrayOf(base, UnifiedGlassTokens.glassCard(
-                        palette, resources.displayMetrics.density, radiusDp = 60f,
-                        tintColor = palette.accentEmerald, tintStrength = 0.5f
-                    )))
+                    avatarView.background = avatarGlass(palette, resources.displayMetrics.density, 56f, palette.accentEmerald)
                 }
                 avatarView.visibility = View.VISIBLE
+                medallionView.visibility = View.INVISIBLE
             }
         }.start()
     }
@@ -1928,5 +1893,9 @@ class InCallActivity : AppCompatActivity(), CallSessionBus.Listener, SmartCallGe
         private const val TILE_VOLUME = "Âm lượng"
         private const val TILE_HOLD = "Giữ máy"
         private const val END_NOTICE_MS = 1_100L
+        private val TILES = listOf(
+            TILE_SPEAKER to R.drawable.ic_call_speaker, TILE_MUTE to R.drawable.ic_call_mic_off, TILE_KEYPAD to R.drawable.ic_nav_keypad,
+            TILE_NOTE to R.drawable.ic_call_note, TILE_VOLUME to R.drawable.ic_call_volume, TILE_HOLD to R.drawable.ic_call_hold
+        )
     }
 }
