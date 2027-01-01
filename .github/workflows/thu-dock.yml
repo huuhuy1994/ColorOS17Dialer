@@ -10,17 +10,9 @@ concurrency:
 jobs:
   thu:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        ban: [ 'moi' ]
-        gpu: [ 'guest', 'lavapipe', 'swangle_indirect' ]
-    continue-on-error: true
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - run: cp -r tools/ci /tmp/ci && if [ ${{ matrix.ban }} != moi ]; then git checkout -q ${{ matrix.ban }}; fi; git log -1 --oneline
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - run: sudo apt-get install -y -q python3-pil && mkdir -p /tmp/out
@@ -36,6 +28,11 @@ jobs:
           gradle assembleRelease -PciBuildNumber=128 --stacktrace 2>&1 | tee /tmp/out/build.log | tail -40
           cp app/build/outputs/apk/release/app-release.apk /tmp/out/app.apk
           B=$(ls -d ${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/* | sort -V | tail -1); $B/apksigner verify --print-certs /tmp/out/app.apk | grep SHA-256 | head -3 | tee /tmp/out/chuky.txt; $B/aapt2 dump badging /tmp/out/app.apk | grep -E "^package|application-label:" | tee -a /tmp/out/chuky.txt
+      - name: Unit test
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          (gradle testDebugUnitTest -PciBuildNumber=128 2>&1 | tee /tmp/out/test.log | tail -30) && echo OK > /tmp/out/test.ok
       - name: Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -44,8 +41,11 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: false
-          emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none
-          script: /usr/bin/python3 /tmp/ci/goi.py
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: 'goi-${{ matrix.gpu }}', path: '/tmp/out/*.jpg' }
+          emulator-options: -no-window -gpu lavapipe -noaudio -no-boot-anim -camera-back none
+          script: /usr/bin/python3 tools/ci/thu.py
+      - name: Dua ket qua len nhanh tam
+        if: always()
+        run: |
+          cd /tmp/out && git init -q && git config user.name ci && git config user.email ci@users.noreply.github.com
+          git checkout -q -b claude/dock-ketqua && git add -A && git commit -qm "ket qua ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" claude/dock-ketqua
