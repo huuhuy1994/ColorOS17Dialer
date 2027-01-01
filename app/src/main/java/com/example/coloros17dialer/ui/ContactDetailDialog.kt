@@ -185,6 +185,7 @@ object ContactDetailDialog {
             })
         }
         UnifiedGlassTokens.attachScreen(root, palette)
+        com.example.coloros17dialer.ui.glass.LiquidBehind.page(root)
         dialog.setContentView(root)
         dialog.window?.apply {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)

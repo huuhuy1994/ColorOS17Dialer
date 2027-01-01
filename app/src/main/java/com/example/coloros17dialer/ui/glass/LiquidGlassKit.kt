@@ -779,22 +779,35 @@ class LiquidSurfaceDrawable(
 /** Làm mờ màn hình phía sau trong lúc một bảng kính mở bằng Dialog, để chữ phía sau không lẫn vào bảng. */
 object LiquidBehind {
     private val open = java.util.WeakHashMap<View, Int>()
+    private val pages = ArrayList<java.lang.ref.WeakReference<View>>()
+
+    /** Báo rằng [view] là một trang phủ kín màn hình nằm trong Dialog riêng: bảng mở trên trang đó thì trang cũng phải mờ. */
+    fun page(view: View) { pages.removeAll { it.get() == null }; pages.add(java.lang.ref.WeakReference(view)) }
 
     /** Gọi ngay sau khi [dialog] đã hiện. Tự gỡ khi bảng đóng. */
     fun blur(dialog: android.app.Dialog, radiusDp: Float = 12f) {
+        // Thanh cử chỉ của cửa sổ riêng mặc định là một vệt đen, làm trong để liền với nền đã mờ
+        @Suppress("DEPRECATION") dialog.window?.run {
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            statusBarColor = Color.TRANSPARENT; navigationBarColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= 29) { isNavigationBarContrastEnforced = false; isStatusBarContrastEnforced = false }
+        }
         if (Build.VERSION.SDK_INT < 31 || LiquidEnv.reduced(dialog.context)) return
-        val content = activity(dialog.context)?.findViewById<View>(android.R.id.content) ?: return
         val sheet = dialog.window?.decorView ?: return
-        val r = radiusDp * content.resources.displayMetrics.density
-        open[content] = (open[content] ?: 0) + 1
-        content.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        val content = activity(dialog.context)?.findViewById<View>(android.R.id.content)
+        val behind = (pages.mapNotNull { it.get() }.filter { it.isAttachedToWindow && it.rootView !== sheet.rootView } + listOfNotNull(content)).distinct()
+        if (behind.isEmpty()) return
+        val r = radiusDp * sheet.resources.displayMetrics.density
+        for (v in behind) { open[v] = (open[v] ?: 0) + 1; v.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP)) }
         sheet.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = Unit
             override fun onViewDetachedFromWindow(v: View) {
                 v.removeOnAttachStateChangeListener(this)
-                val left = (open[content] ?: 1) - 1
-                open[content] = left
-                if (left <= 0) content.setRenderEffect(null)
+                for (b in behind) {
+                    val left = (open[b] ?: 1) - 1
+                    open[b] = left
+                    if (left <= 0) b.setRenderEffect(null)
+                }
             }
         })
     }
